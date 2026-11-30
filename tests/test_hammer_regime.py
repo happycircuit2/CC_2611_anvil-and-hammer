@@ -126,3 +126,16 @@ def test_trend_uses_configured_ma_length_from_kospi():
     comp = next(c for c in regime.assess(p, RULES.regime, st).components if c.name == "trend_down")
     assert comp.inputs["ma_days"] == 120
     assert comp.inputs["kospi_ma_gap_pct"] == pytest.approx(0.0)  # 최근 120일 평균 = 90
+
+
+def test_vkospi_missing_is_excluded_and_weights_renormalised():
+    # KRX 파생상품지수 미승인 등으로 VKOSPI 가 결측이어도 국면은 나머지 구성요소로 판정된다
+    gap = series(bdays(10), [-5.0] * 10)
+    res = assess({"kospi_200dma_gap": gap, "foreign_net_buy_20d": spike(last=-1.0)})
+    assert "vkospi_z" in res.excluded
+    w = RULES.regime.weights
+    assert res.coverage == pytest.approx(w["trend_down"] + w["foreign_selling_z"])
+    expected = (w["trend_down"] * 75 + w["foreign_selling_z"] * 100) / res.coverage
+    assert res.score == pytest.approx(expected, abs=1e-6)
+    comp = next(c for c in res.components if c.name == "vkospi_z")
+    assert comp.score is None and "VKOSPI" in comp.note
