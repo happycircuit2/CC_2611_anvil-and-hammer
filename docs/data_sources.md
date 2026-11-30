@@ -24,7 +24,7 @@
 
 | 데이터셋 | 1순위 | 대체 | 비고 |
 |---|---|---|---|
-| `listings` (추가 스키마) | KRX Open API 종목기본정보 | FDR 캐시 (desc+krx) | Open API 에는 **업종이 없음** → industry 결측 메모 |
+| `listings` (추가 스키마) | KRX Open API 종목기본정보 | FDR 캐시 (desc+krx) | Open API 에는 **업종이 없음** → 같은 거래일 FDR desc 로 industry 보강 (아래) |
 | `prices` | KRX Open API 일별매매정보 | FDR 캐시 → pykrx | 최근 20거래일 + asof−k년 기준점(k=1..5) |
 | `etp_master` | KRX Open API ETF·ETN 일별매매정보 | 네이버 ETF 목록 (asof 가 7일 이내일 때만) | 총보수·ETN 만기 미제공 → 결측 |
 | `fundamentals` | OpenDART `fnlttSinglAcntAll` | 직전 캐시 | 정정본은 캐시 병합으로 누적 |
@@ -52,12 +52,23 @@ openapi.krx.co.kr 「개발 명세서」 페이지에 내장된 서비스 정의
 
 Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지수 PER/PBR, 투자경고·위험 종목. 관리종목·투자주의환기·SPAC 은 소속부(SECT_TP_NM)로, 거래정지는 기준일 거래량 0 으로 추정한다.
 
+**업종 보강**: `KrxOpenApiListings` 는 종목기본정보를 받은 거래일(asof 이전 마지막 거래일)과 **같은 날짜**의 FDR 캐시
+`desc/YYYY-MM-DD.csv` 를 읽어 `Industry` 열을 단축코드로 붙인다(`FdrCache.csv("desc", d, asof)` 재사용 → raw 는
+`data/raw/fdr_cache/{asof}/desc_{d}.csv`, 재실행은 raw 로 네트워크 없이 같은 결과).
+- 성공: 메모 `업종(industry)은 FDR 캐시 desc(YYYY-MM-DD) Industry 열로 보강 (채운 수/전체 종목)`. desc 에 없는 코드(주로 우선주)와
+  빈 칸은 결측으로 남는다. desc 에만 있는 코드는 행을 만들지 않는다.
+- 실패: FDR 접속 실패·파일 없음(404)·형식 오류 어느 경우에도 **KRX 원천은 실패하지 않는다** — industry 는 결측,
+  메모 `업종(industry)은 KRX Open API 에 없음 — FDR 캐시 desc(…) 접근 실패/파일 없음/형식 오류 → 결측`.
+  이때 P2 는 업종 대신 재무제표 구조·회사명 규칙으로 금융업을 가른다.
+  실패한 응답(접속 실패, 최근 3일 이내 날짜의 404)은 raw 에 저장하지 않으므로, 같은 asof 재실행은 FDR 을 다시 시도해
+  업종이 채워질 수 있다.
+
 ### OpenDART — `https://opendart.fss.or.kr/api/...?crtfc_key=`
 
 | API | 용도 |
 |---|---|
 | `corpCode.xml` | 고유번호 ZIP(약 3.6MB). 컨테이너에서 약 4분 걸려 raw 캐시를 먼저 본다 |
-| `fnlttSinglAcntAll.json` (`fs_div=CFS`, 없으면 `OFS`) | 전체 재무제표. 사업보고서는 당기·전기·전전기 → **3년 간격 호출**로 6년 확보 |
+| `fnlttSinglAcntAll.json` (`fs_div=CFS`, 없으면 `OFS`) | 전체 재무제표. 사업보고서는 당기·전기·전전기 → **3년 간격 호출**로 6년 확보. 과거 보고서가 비면(금융업은 FY2023 보고서부터 응답) 한 해 뒤 보고서로 대신 (P2) |
 | `list.json` (`pblntf_ty=B`, `I`) | 주요사항보고·거래소공시 검색 (corp_code 없이 월 단위 창) |
 | `tsstkAqDecsn.json` | 자기주식 취득 결정 (주식수·금액) |
 | `piicDecsn.json` | 유상증자 결정 (신주 수·자금조달액) |
@@ -68,6 +79,8 @@ Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지
   `total_debt` = 차입금·사채 합(리스부채 제외), `interest_expense` 는 이자비용이 없으면 현금흐름표 "이자의 지급"
   (`interest_expense_src = cf_paid`). 감가상각비는 현금흐름표에 따로 없는 회사가 많아 결측이 흔하다.
   `shares_out` 은 재무제표에 없어 결측 → `prices.shares`(KRX 상장주식수) 사용.
+- 소유주지분 태그(`EquityAttributableToOwnersOfParent`)가 자본금과 같은 값이면 '납입자본' 행에 잘못 붙은 태그로 보고
+  자본총계를 쓴다 (P2 실데이터 검증에서 발견).
 - 흐름 값은 연초 누적(YTD, `flow_basis = ytd`).
 - 공시 분류(`dart.CATEGORY_RULES`): 자기주식취득결정→buyback, 자기주식취득신탁계약체결결정→buyback,
   주식소각결정→cancel, 유상증자결정→issue, 무상증자결정·주식분할결정→split, 현금ㆍ현물배당결정→dividend,

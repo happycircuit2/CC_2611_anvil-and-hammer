@@ -27,3 +27,14 @@ metric_groups:
   safety: [F1, F2]
   steward: [M1, M2, M3]
   value: [V1, V2, V3, V4]
+
+metrics:                        # 지표 계산 가정 (P2, 보고서 부록에 게재)
+  nopat_tax_rate: 0.22          # Q3 NOPAT = 영업이익 × (1 − t). 법인세 실효세율 가정
+  min_years: 3                  # 연도별 비율 평균·표준편차(Q3·Q4·Q5)에 필요한 최소 연수
+
+scoring:
+  sector_min_group: 5           # 업종 중립 백분위에 필요한 최소 종목 수 (미만이면 트랙 전체 백분위)
+
+valuation_scenarios:            # §4.5 비관/기준/낙관 — 기준은 settings.anvil.valuation 그대로
+  bear: { g_shift: -0.03, r_shift: 0.01 }
+  bull: { g_shift: 0.02, r_shift: -0.01 }
