@@ -14,6 +14,7 @@
   - idx/drvprod_dd_trd : 파생상품지수 시세 (코스피 200 변동성지수 = VKOSPI)
   응답은 `{"OutBlock_1": [...]}`, 숫자는 문자열이며 값이 없으면 "-". 당일 자료는 다음 날 제공된다.
   Open API 에는 업종·투자자별 매매·지수 PER/PBR·투자경고 정보가 없다.
+  (listings 의 업종은 같은 거래일의 FDR 캐시 desc 파일로 보강 — `KrxOpenApiListings`.)
 
 대체 원천
 - `fdr_cache`: FinanceDataReader 가 쓰는 KRX 일자별 캐시 CSV (raw.githubusercontent.com/FinanceData/
@@ -292,7 +293,11 @@ class KrxOpenApiPrices(DataSource):
 
 
 class KrxOpenApiListings(DataSource):
-    """유가증권·코스닥 종목기본정보 (업종은 Open API 에 없음 → industry 결측)."""
+    """유가증권·코스닥 종목기본정보.
+
+    업종은 Open API 에 없어 같은 거래일의 FDR 캐시 `desc` 파일(`Industry`)로 보강한다.
+    FDR 에 닿지 못하거나 파일이 없으면 industry 는 결측으로 두고 메모만 남긴다 (이 원천을 실패시키지 않음).
+    """
 
     name = "krx_openapi"
     dataset = "listings"
@@ -301,6 +306,7 @@ class KrxOpenApiListings(DataSource):
     def __init__(self, env: SourceEnv):
         self.env = env
         self.api = KrxOpenApi(env)
+        self.fdr = FdrCache(env)
 
     def _fetch(self, asof: date, **params: Any) -> pd.DataFrame:
         last = self.api.trading_days(DAILY["KOSPI"], asof, 1, asof)
@@ -344,8 +350,34 @@ class KrxOpenApiListings(DataSource):
         if not recs:
             raise DataSourceError(self.name, f"{info_day} 종목기본정보가 비어 있음")
         df = _finish_listings(pd.DataFrame(recs))
-        add_note(df, "업종(industry)은 KRX Open API 에 없음 — 다른 원천으로 보강 필요")
+        self._fill_industry(df, info_day, asof)
         return df
+
+    def _fill_industry(self, df: pd.DataFrame, d: date, asof: date) -> None:
+        """같은 거래일의 FDR `desc` 파일로 industry 를 채운다. 실패는 메모로만 남긴다."""
+        missing = f"업종(industry)은 KRX Open API 에 없음 — FDR 캐시 desc({d}) "
+        try:
+            desc = self.fdr.csv("desc", d, asof)
+            if desc is None:
+                add_note(df, missing + "파일 없음 → 결측")
+                return
+            codes = desc["Code"].astype(str).str.strip().str.zfill(6)
+            by_code: dict[str, str] = {}
+            for code, ind in zip(codes, desc["Industry"], strict=True):
+                if isinstance(ind, str) and ind.strip():
+                    by_code.setdefault(code, ind.strip())  # 중복 코드는 첫 행 (결정성)
+        except DataSourceError as exc:
+            add_note(df, missing + f"접근 실패 → 결측 ({exc.reason})")
+            return
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            add_note(df, missing + f"형식 오류 → 결측 ({type(exc).__name__}: {exc})")
+            return
+        df["industry"] = [by_code.get(t) for t in df["ticker"]]
+        filled = int(df["industry"].notna().sum())
+        add_note(
+            df,
+            f"업종(industry)은 FDR 캐시 desc({d}) Industry 열로 보강 ({filled}/{len(df)}종목)",
+        )
 
 
 def _etp_frame(days: list[tuple[date, list[dict[str, Any]]]], kind: str) -> pd.DataFrame:
