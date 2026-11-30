@@ -24,7 +24,7 @@ flowchart LR
 | **P2 모루 MVP** | 유니버스, Q·C·F·M·V 지표, 관문, 백분위 점수, 오너 어닝 DCF (§4) | Opus / high | `engineering:testing-strategy`, `data:statistical-analysis` | `/code-review high` | ✅ 완료 ([ADR-0003](adr/0003-p2-anvil-engine.md)) |
 | **P3 망치 MVP** | 매크로 Z, 국면, 붐-버스트 단계, 가설 카드·반증 규칙 파서, 사이징, 수단 선별 (§5) | Opus / xhigh | `data:statistical-analysis`, `engineering:testing-strategy` | `/code-review xhigh` | ✅ 완료 (KRX ETP 실데이터 검증, pykrx 수급·PER/PBR 결측) |
 | **P4 포트폴리오·보고서** | 배분·제약·diff (§6), Jinja2→WeasyPrint, 차트, 한글 폰트 (§7) | Sonnet / medium | `dataviz`, `anthropic-skills:pdf`, `pdf-viewer:view-pdf` | `/run`, `/simplify` | ✅ 완료 ([ADR-0005](adr/0005-p4-portfolio-report.md)) |
-| **P5 보강** | 정성 근거 자동 수집, 보유 점검, 플래시 리포트 (§4.6, §8.3) | Sonnet / medium | `engineering:code-review` | `/simplify`, `/code-review medium` | 대기 |
+| **P5 보강** | 정성 근거 자동 수집, 보유 점검, 플래시 리포트 (§4.6, §8.3) | Sonnet / medium | `engineering:code-review` | `/simplify`, `/code-review medium` | ✅ 완료 ([ADR-0006](adr/0006-p5-enhancements.md)) |
 | **P6 검증** | 테스트 보강, 모루 분위 백테스트, 국면 판정 사후 검증 (§10) | Opus / high | `data:statistical-analysis`, `engineering:testing-strategy` | `/code-review high` | 대기 |
 | **P7 운영·문서** | README·런북, 환경 setup script, 월간 정기 실행 | Haiku / low | `engineering:documentation`, `engineering:deploy-checklist` | `/loop` 또는 예약 작업, `/compact` | 대기 |
 

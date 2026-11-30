@@ -47,6 +47,7 @@ report:
   font: "Noto Sans KR"
   output_dir: "output/{asof:%Y-%m}"
   include_holdings_review: true
+  stop_proximity: 0.3             # 손절선 근접 표시: 진입 기준→손절 거리의 30% 이내로 남음 (P5)
   colors: { anvil: "#1F3A5F", hammer: "#D9622B" }
 
 paths:
@@ -63,6 +64,7 @@ fetch:                            # 데이터 수집 범위 (P1, docs/data_sourc
   fundamentals_years: 6           # 연간 재무 연수 (사업보고서 비교기 포함 → 3년 간격 호출)
   include_quarterly: true         # 최신 분기보고서 + 전년 동기
   corp_actions_lookback_months: 12
+  holders_years: 3                # 최대주주 지분율 추이 연수 (정성 근거, P5)
   macro_history_years: 12         # Z-점수 10년 + YoY 여유
   krx_index_lookback_days: 260    # 200일선 계산용
   max_tickers: null               # 점검용 종목 수 제한 (null = 전체)

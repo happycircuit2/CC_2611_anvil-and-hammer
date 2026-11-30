@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from anvil_hammer.anvil import evidence as evidence_mod
 from anvil_hammer.anvil import gates as gates_mod
 from anvil_hammer.anvil import qualitative as qual_mod
 from anvil_hammer.anvil.metrics import (
@@ -48,7 +49,8 @@ from anvil_hammer.anvil.universe import (
 from anvil_hammer.anvil.valuation import BADGE, valuate
 from anvil_hammer.config import AppConfig, QualitativeReview, load_qualitative
 from anvil_hammer.data.pit import point_in_time
-from anvil_hammer.errors import ConfigError, DataUnavailable
+from anvil_hammer.errors import DataUnavailable
+from anvil_hammer.holdings import read_holdings_table
 
 if TYPE_CHECKING:
     from anvil_hammer.pipeline import RunContext
@@ -379,16 +381,7 @@ def _summary(
 # --------------------------------------------------------------------------- 보유 종목 점검
 def read_holdings(path: Path) -> list[str]:
     """보유 내역 CSV — `ticker` 열만 필수 (그 밖 열은 무시). 6자리로 맞춘다."""
-    try:
-        df = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
-    except FileNotFoundError as exc:
-        raise ConfigError(f"보유 내역 파일 없음: {path}") from exc
-    except (ValueError, pd.errors.ParserError) as exc:
-        raise ConfigError(f"보유 내역 CSV 파싱 실패: {path}: {exc}") from exc
-    if "ticker" not in df.columns:
-        raise ConfigError(f"보유 내역 CSV 에 ticker 열이 없음: {path}")
-    t = df["ticker"].dropna().astype(str).str.strip()
-    return sorted({x.zfill(6) for x in t if x})
+    return read_holdings_table(path)["ticker"].tolist()
 
 
 def holdings_review(holdings: list[str], res: ScreenResult) -> pd.DataFrame:
@@ -519,6 +512,7 @@ def anvil_stage(ctx: RunContext) -> None:
         _write(empty, FAILURE_COLUMNS, tables / TABLES["gate_failures"])
         _write(empty, UNIVERSE_COLUMNS, tables / TABLES["universe"])
         _write(empty, metric_table_columns(empty), tables / TABLES["metrics"])
+        _write(empty, evidence_mod.EVIDENCE_COLUMNS, ctx.output_dir / evidence_mod.EVIDENCE_TABLE)
         s = cfg.settings
         if s.paths.holdings and s.report.include_holdings_review:
             # 이전 실행의 보유 점검 표가 남아 빈 후보 표와 어긋나지 않게 헤더만 다시 쓴다
@@ -544,6 +538,7 @@ def anvil_stage(ctx: RunContext) -> None:
 
     holdings_info: dict[str, Any] | None = None
     s = cfg.settings
+    held: list[str] = []
     if s.paths.holdings and s.report.include_holdings_review:
         held = read_holdings(cfg.path(s.paths.holdings))
         review = holdings_review(held, res)
@@ -554,6 +549,15 @@ def anvil_stage(ctx: RunContext) -> None:
             "flagged": int((review["flags"] != "").sum()),
             "items": review[["ticker", "name", "gate_status", "flags"]].to_dict("records"),
         }
+    names = res.universe.set_index("ticker")["name"].to_dict()
+    ev_info = evidence_mod.evidence_stage(ctx, res.candidates, names, held, data, reviews)
+    paths["evidence"] = ev_info["table"]
     ctx.artifacts["anvil"] = _jsonable(
-        {**base, "status": "ok", **res.summary, "holdings_review": holdings_info}
+        {
+            **base,
+            "status": "ok",
+            **res.summary,
+            "holdings_review": holdings_info,
+            "evidence": ev_info,
+        }
     )

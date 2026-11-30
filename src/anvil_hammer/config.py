@@ -84,6 +84,8 @@ class ReportConfig(_Strict):
     font: str = "Noto Sans KR"
     output_dir: str = "output/{asof:%Y-%m}"
     include_holdings_review: bool = True
+    #: (P5) 손절선 근접 판정 — 기준 지표가 진입 기준→손절 거리의 이 비율 이내로 남았을 때 '근접'
+    stop_proximity: float = Field(0.3, gt=0, lt=1)
     colors: dict[str, str] = {"anvil": "#1F3A5F", "hammer": "#D9622B"}
 
 
@@ -126,6 +128,7 @@ class FetchConfig(_Strict):
     fundamentals_years: int = Field(6, ge=1, le=15)  # 연간 재무 연수 (비교기 포함)
     include_quarterly: bool = True
     corp_actions_lookback_months: int = Field(12, ge=1, le=120)
+    holders_years: int = Field(3, ge=1, le=6)  # (P5) 최대주주 지분율 추이 연수 (정성 근거)
     macro_history_years: int = Field(12, ge=1, le=40)  # Z 10년 + YoY 계산용 여유
     krx_index_lookback_days: int = Field(260, ge=1, le=600)  # 200일선 계산용 거래일
     max_tickers: int | None = Field(None, ge=1)  # 개발·점검용 종목 수 제한 (None = 전체)

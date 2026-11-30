@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} — 가설 점검 플래시 {{ asof_text }}</title>
+<meta name="author" content="Anvil &amp; Hammer">
+<meta name="description" content="활성 가설 반증·손절 점검 플래시 (기준일 {{ asof_text }})">
+<meta name="dcterms.created" content="{{ created }}">
+<meta name="dcterms.modified" content="{{ created }}">
+<style>{{ css | safe }}</style>
+<style>{% if font.bundled %}@font-face { font-family: "{{ font.family }}"; src: url("{{ font_uri }}"); }
+{% endif %}html { font-family: "{{ font.family }}", sans-serif; }
+.flash-head { border-left: 3pt solid var(--hammer); padding-left: 3.5mm; margin-bottom: 4mm; }
+.flash-head h1 { font-size: 16pt; color: var(--hammer); }
+.flash-head .sub { color: var(--muted); font-size: 8pt; margin-top: 1mm; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin-bottom: 4mm; }
+table.flash td { padding: 1.6mm 1.8mm; }
+.bar { position: relative; height: 2.4mm; background: var(--soft); border: 0.4pt solid var(--line); border-radius: 1mm; min-width: 22mm; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--hammer); border-radius: 1mm; opacity: 0.75; }
+.bar.hit i { background: #B3261E; opacity: 1; }
+ul.rules { margin: 0; padding-left: 3.6mm; } ul.rules li { margin: 0 0 0.8mm; }
+</style>
+</head>
+<body>
+<section class="flow">
+  <div class="flash-head">
+    <h1>가설 점검 플래시</h1>
+    <div class="sub">{{ title }} · 기준일 {{ asof_text }} · 정규 호가 아닌 수시 점검 (사양서 §8.3) — 활성 가설의 반증 조건과 가격 손절 상태만 표시합니다.</div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">활성 가설</div><div class="v">{{ states | length }}</div></div>
+    <div class="kpi"><div class="l">반증 조건 충족</div><div class="v {{ 'neg' if n_fals else '' }}">{{ n_fals }}</div></div>
+    <div class="kpi"><div class="l">손절선 도달</div><div class="v {{ 'neg' if n_hit else '' }}">{{ n_hit }}</div></div>
+    <div class="kpi"><div class="l">손절선 근접</div><div class="v">{{ n_near }}</div></div>
+  </div>
+
+  {% if states %}
+  <table class="flash">
+    <tr><th>가설</th><th>기준 지표 (기준일)</th><th class="r">손절 기준</th><th>손절선까지</th><th>반증 조건</th><th>상태 제안</th></tr>
+    {% for s in states %}
+    <tr>
+      <td>{{ s.id }}<br><span class="small">{{ s.title | text }} · {{ '롱' if s.direction == 'long' else '숏(인버스)' }}</span></td>
+      <td>{{ s.ref_metric | text }}<br><b>{{ s.current | num(2) }}</b> <span class="small">({{ s.current_date | text }}) · 진입 기준 {{ s.entry_ref | num(2) }}</span></td>
+      <td class="r">{{ s.stop | num(2) }}</td>
+      <td>
+        {% if s.progress is none %}<span class="na">— (현재 값 결측)</span>
+        {% else %}
+        <div class="bar {{ 'hit' if s.stop_hit else '' }}"><i style="width: {{ [s.progress * 100, 100] | min if s.progress > 0 else 0 }}%"></i></div>
+        <span class="tag {{ 'warn' if s.stop_hit else '' }}">{% if s.stop_hit %}손절선 도달{% elif s.stop_near %}근접 · {{ s.remaining | pct(0) }} 남음{% else %}{{ s.remaining | pct(0) }} 남음{% endif %}</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if s.rules %}<ul class="rules">{% for r in s.rules %}<li>{{ r.metric }}: {{ r.rule }} — <span class="{{ 'neg' if r.triggered else '' }}">{{ r.state }}</span>{% if r.reason %} <span class="small">({{ r.reason }})</span>{% endif %}</li>{% endfor %}</ul>{% else %}—{% endif %}
+      </td>
+      <td>{{ s.suggestion_label | text }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="na">활성(active) 가설 카드가 없습니다 — 점검할 반증 조건·손절 기준이 없습니다 (—). 매크로 데이터가 결측이면 '손절선까지'와 반증 조건이 '판정 불가'로 표시됩니다.</p>
+  {% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml 가설 카드(반증 규칙·손절 기준), 기준 지표 최신 관측(ECOS·FRED·KRX). 손절선까지 = 진입 기준→손절 기준 거리 중 남은 비율.</p>
+  <div class="notice">반증 조건 충족·손절선 도달은 <b>점검 대상</b> 신호이며 조치는 사용자가 판단합니다. 이 문서는 정규 호 보고서(report.pdf)와 snapshot.json 을 대체하거나 덮어쓰지 않습니다.</div>
+  <div class="disc"><b>고지</b> — {{ disclaimer }}</div>
+</section>
+</body>
+</html>

@@ -8,6 +8,7 @@
 <meta name="dcterms.created" content="{{ created }}">
 <meta name="dcterms.modified" content="{{ created }}">
 <style>{{ css | safe }}</style>
+<style>@page :first { margin: 0; @bottom-left { content: none; border: 0 } @bottom-right { content: none; border: 0 } }</style>
 <style>{% if font.bundled %}@font-face { font-family: "{{ font.family }}"; src: url("{{ font_uri }}"); }
 {% endif %}html { font-family: "{{ font.family }}", sans-serif; }</style>
 </head>
@@ -112,15 +113,18 @@
   <img src="{{ img.regime }}" alt="국면 구성요소">
   <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 Z-점수로 계산한 RiskScore (사양서 §5.3). 가용 구성요소만 가중 재정규화.</p>
 
-  {% if policy %}
+  {% if policy_groups %}
   <h3>정책-여건 점검 (보조 수치 — 판단은 사용자)</h3>
-  <table>
-    <tr><th>질문</th><th>보조 지표</th><th class="r">값</th><th>플래그</th></tr>
-    {% for p in policy %}
-    <tr><td>{{ p.question }}</td><td>{{ p.label | text }}</td><td class="r">{{ p.value | num(2) }} <span class="small">{{ p.unit | text if p.value is not none else '' }}</span></td><td>{% if p.aux_flag in (true, 'True') %}<span class="tag warn">⚑ 확인</span>{% else %}<span class="na">—</span>{% endif %}</td></tr>
+  <table class="policy">
+    <tr><th>보조 지표</th><th class="r">값</th><th>플래그</th></tr>
+    {% for g in policy_groups %}
+    <tr class="group"><td colspan="3">Q{{ loop.index }}. {{ g.question }}{% if g.flagged %} <span class="tag warn">⚑ 확인 {{ g.flagged }}건</span>{% endif %}</td></tr>
+    {% for p in g['items'] %}
+    <tr><td>{{ p.label | text }}</td><td class="r">{{ p.value | num(2) }} <span class="small">{{ p.unit | text if p.value is not none else '' }}</span></td><td>{% if p.aux_flag in (true, 'True') %}<span class="tag warn">⚑ 확인</span>{% else %}<span class="na">—</span>{% endif %}</td></tr>
+    {% endfor %}
     {% endfor %}
   </table>
-  <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 보조 수치 (사양서 §5.4). 코드는 판단하지 않으며 user_judgment 는 사용자가 채웁니다.</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 보조 수치 (사양서 §5.4). 질문별로 묶어 표시하며, 코드는 판단하지 않고 user_judgment 는 사용자가 채웁니다.</p>
   {% endif %}
 </section>
 
@@ -167,7 +171,7 @@
 </section>
 
 {# ============================ 4. 가설 성적표 ============================ #}
-<section class="flow">
+<section class="flow keep">
   <h2 class="hammer">4. 망치: 가설 성적표</h2>
   <p class="small">실시간 실험 일지 — 가설 카드 전체의 진입 기준·현재·손익·반증 여부.</p>
   {% if theses %}
@@ -185,10 +189,10 @@
 </section>
 
 {# ============================ 5. 모루: 스크리닝 요약 ============================ #}
-<section>
+<section class="flow">
   <h2>5. 모루: 스크리닝 요약</h2>
   {% if anvil.get('status') == 'ok' %}
-  <img src="{{ img.funnel }}" alt="스크리닝 깔때기">
+  <img class="compact" src="{{ img.funnel }}" alt="스크리닝 깔때기">
   <p class="src">기준일 {{ asof_text }} · 출처: OpenDART 재무(공시 접수일 기준), KRX 시세·종목정보. 유니버스 필터와 관문은 사양서 §4.1·§4.3.</p>
   <table>
     <tr><th>구분</th><th class="r">종목 수</th></tr>
@@ -200,7 +204,7 @@
   </table>
   <p class="src">기준일 {{ asof_text }} · 출처: 모루 스크리닝 결과.</p>
   <h3>업종 분포 (제안 포트폴리오)</h3>
-  <img src="{{ img.sector }}" alt="업종 분포">
+  <img class="compact" src="{{ img.sector }}" alt="업종 분포">
   <p class="src">기준일 {{ asof_text }} · 출처: 포트폴리오 구성기. 업종은 KRX 종목정보(FDR 보강) 기준이며 결측 종목은 '업종 미상' 한 묶음으로 상한을 적용합니다.</p>
   {% else %}
   <p class="na">모루 스크리닝 데이터 결측 — 가격·재무 캐시가 없어 후보를 만들지 못했습니다 (—). {{ (anvil.get('missing') or []) | join(', ') }}</p>
@@ -219,11 +223,21 @@
     </div>
     <img src="{{ r.chart }}" alt="{{ r.name }} 스코어카드">
     <p class="small">정성 체크리스트: <b>{{ r.qualitative_status | text }}</b>{% if r.sell_trigger_count and r.sell_trigger_count > 0 %} · <span class="tag warn">사전 기록 매도 조건 {{ r.sell_trigger_count | int }}건 — 점검 대상</span> {{ r.sell_triggers | text }}{% else %} · 사전 기록 매도 조건 {{ '없음' if r.sell_triggers is none else r.sell_triggers }}{% endif %}{% if r.data_flags %} · 확인 필요: {{ r.data_flags }}{% endif %}</p>
+    {% set ev = r.evidence %}
+    {% if ev %}
+    <p class="small ev"><b>근거(자동 수집·판정 아님)</b>
+      {% if ev.business_report_url %}<a href="{{ ev.business_report_url }}">사업의 내용(DART 사업보고서 {{ ev.business_report_fy | text }}년)</a>{% else %}사업보고서 링크 —{% endif %}
+      · 최대주주 {{ ev.holder_trend | text }}{% if ev.holder_total_ratio is not none %} (특수관계인 합계 {{ ev.holder_total_ratio | num(1) }}%){% endif %}
+      · 자사주 취득 {{ ev.buyback_count | num(0) }}건·소각 {{ ev.cancel_count | num(0) }}건
+      · 밸류업 공시 {{ ('있음 (' ~ ev.value_up_date ~ ')') if ev.value_up in (true, 'True') else '확인되지 않음' }}
+      · 유상증자 {{ ev.issue_count | num(0) }}건·회사분할 {{ ev.spin_off_count | num(0) }}건
+      · 특수관계자 거래 비중: 주석 확인</p>
+    {% endif %}
   </div>
   {% else %}
   <p class="na">상위 후보 없음 (—).</p>
   {% endfor %}
-  <p class="src">기준일 {{ asof_text }} · 출처: OpenDART 재무(접수일 기준), KRX 시세. 그룹 점수는 트랙(일반/금융) 모집단 백분위(0~100). 데이터 결측은 "—".</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: OpenDART 재무(접수일 기준), KRX 시세. 그룹 점수는 트랙(일반/금융) 모집단 백분위(0~100). 근거 줄은 OpenDART 공시를 자동 수집한 사실이며 판정은 사용자 몫입니다. 데이터 결측은 "—".</p>
 </section>
 
 {# ============================ 7. 포트폴리오 제안 ============================ #}
@@ -276,42 +290,67 @@
 {# ============================ 8. 보유 종목 점검 ============================ #}
 <section class="flow">
   <h2>8. 보유 종목 점검</h2>
-  {% if holdings_rows %}
+  <p class="small">관문 탈락·정성 매도 조건·망치 가설의 반증/손절 상태를 모은 <b>점검 대상</b> 목록입니다. 해석과 조치는 사용자가 판단합니다.
+    {% if s8.configured %}경고 {{ s8.n_alerts + s8.n_holdings_flagged }}건 (가설 {{ s8.n_alerts }} · 보유 종목 {{ s8.n_holdings_flagged }}).{% endif %}</p>
+  {% if s8.holdings %}
+  <h3>보유 종목</h3>
   <table>
-    <tr><th>종목</th><th>관문</th><th>순위</th><th>점검 사유</th></tr>
-    {% for h in holdings_rows %}<tr><td>{{ h.get('name') | text }} <span class="small">{{ h.ticker }}</span></td><td>{{ h.gate_status | text }}</td><td class="r">{{ h.rank | num(0) }}</td><td>{{ h.flags | text }}</td></tr>{% endfor %}
+    <tr><th>종목</th><th>관문</th><th class="r">순위</th><th>점검 사유</th></tr>
+    {% for h in s8.holdings %}
+    <tr><td>{{ h.name | text }} <span class="small">{{ h.ticker }}</span>{% if h.thesis %}<br><span class="tag hammer">망치</span> <span class="small">{{ h.thesis.id }} {{ h.thesis.title | text }}</span>{% endif %}</td>
+      <td>{{ h.gate_status | text }}</td><td class="r">{{ h.rank | num(0) }}</td>
+      <td>
+        {% for f in h.flags %}<div>{{ f }}</div>{% endfor %}
+        {% for tr in h.sell_triggers %}<div><span class="tag warn">매도 조건 점검</span> {{ tr }} <span class="small">(발동 여부는 사용자 판단)</span></div>{% endfor %}
+        {% if h.thesis %}{% for a in h.thesis.alerts %}<div><span class="tag {{ 'warn' if a.level == 'warn' else '' }}">{{ a.kind }}</span> <span class="small">{{ a.detail }}</span></div>{% endfor %}{% if h.thesis.get('inactive') %}<div class="small">연결 가설이 활성 상태가 아님</div>{% endif %}{% endif %}
+        {% if not h.flags and not h.sell_triggers and not (h.thesis and h.thesis.alerts) %}<span class="na">—</span>{% endif %}
+      </td></tr>
+    {% endfor %}
   </table>
+  {% elif s8.configured %}
+  <p class="na">보유 내역 파일에 점검할 종목이 없습니다 (—).</p>
   {% else %}
-  <p class="na">보유 내역 파일(settings.paths.holdings)이 없어 점검하지 않았습니다 (—).</p>
+  <p class="na">보유 내역 파일(settings.paths.holdings)이 설정되지 않아 보유 종목은 점검하지 않았습니다 (—). 형식은 docs/holdings.md.</p>
   {% endif %}
-  {% set fals = theses | selectattr('falsified') | list %}
-  {% if fals %}
-  <h3>가설 반증 경고</h3>
-  <ul class="tight">{% for t in fals %}<li><span class="tag warn">반증 신호</span> {{ t.id }} {{ t.title }} — {{ t.suggestion_label | text }}</li>{% endfor %}</ul>
-  {% endif %}
-  <p class="src">기준일 {{ asof_text }} · 출처: 사용자 보유 내역, 모루 관문 결과, 가설 카드 반증 규칙 (사양서 §4.7).</p>
+  <h3>활성 가설 반증·손절 경고</h3>
+  {% if s8.alerts %}
+  <table>
+    <tr><th>가설</th><th>구분</th><th>내용</th><th>상태 제안</th></tr>
+    {% for a in s8.alerts %}<tr><td>{{ a.id }}<br><span class="small">{{ a.title | text }}</span></td><td><span class="tag {{ 'warn' if a.level == 'warn' else '' }}">{{ a.kind }}</span></td><td class="small">{{ a.detail | text }}</td><td>{{ a.suggestion | text }}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="na">반증 조건 충족·손절선 도달·근접한 활성 가설이 없습니다.</p>{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: 사용자 보유 내역, 모루 관문 결과, qualitative/*.yaml 의 sell_triggers, 가설 카드 반증·손절 규칙 (사양서 §4.7).</p>
 </section>
 
 {# ============================ 9. 사용자 체크리스트 ============================ #}
 <section class="flow">
   <h2>9. 사용자 체크리스트</h2>
   <p class="small">코드가 판단하지 않고 사용자가 직접 확인해야 하는 항목입니다.</p>
-  <h3>정성 검토 미완료 편입 후보 ({{ pos_unrev | length }}개 — 비중 감액 적용 중)</h3>
-  {% if pos_unrev %}<ul class="tight">{% for p in pos_unrev %}<li>☐ {{ p.name }} <span class="small">{{ p.id }} · qualitative/{{ p.id }}.yaml 작성</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
+  <h3>정성 검토 미완료 종목 ({{ s9.unreviewed | length }}개{% if s9.unreviewed %} — 편입 후보는 비중 감액 적용 중{% endif %})</h3>
+  {% if s9.unreviewed %}
+  <table>
+    <tr><th>종목</th><th class="r">순위</th><th class="r">제안 비중</th><th>작성 보조 자료</th></tr>
+    {% for u in s9.unreviewed %}<tr><td>☐ {{ u.name | text }} <span class="small">{{ u.ticker }}</span></td><td class="r">{{ u.rank | num(0) }}</td><td class="r">{{ u.weight | pct }}</td>
+      <td class="small">{% if u.draft %}output/…/{{ u.draft }}{% else %}qualitative/_template.yaml{% endif %}{% if u.report_url %} · <a href="{{ u.report_url }}">사업보고서</a>{% endif %}</td></tr>{% endfor %}
+  </table>
+  <p class="small">초안은 근거만 채워져 있고 판정 칸은 모두 비어 있습니다 → <code>qualitative/{종목코드}.yaml</code> 로 복사해 직접 판단해 채우세요.</p>
+  {% else %}<p class="na">없음.</p>{% endif %}
   <h3>활성화 대기 가설</h3>
-  {% if pending_thesis or drafts_auto %}<ul class="tight">
-    {% for t in pending_thesis %}<li>☐ {{ t.id }} {{ t.title }} — status 를 active 로 바꿀지 검토</li>{% endfor %}
-    {% for d in drafts_auto %}<li>☐ 자동 초안 {{ d }} — 채택·수정·폐기 검토</li>{% endfor %}
+  {% if s9.pending_thesis or s9.drafts_auto %}<ul class="tight">
+    {% for t in s9.pending_thesis %}<li>☐ {{ t.id }} {{ t.title }} — status 를 active 로 바꿀지 검토 <span class="small">({{ t.path }})</span></li>{% endfor %}
+    {% for d in s9.drafts_auto %}<li>☐ 자동 초안 {{ d.id }} — 채택·수정·폐기 검토 <span class="small">(output/…/{{ d.path }})</span></li>{% endfor %}
   </ul>{% else %}<p class="na">없음.</p>{% endif %}
-  <h3>정책-여건 질문 (user_judgment)</h3>
-  {% if policy %}<ul class="tight">{% for p in policy %}<li>☐ {{ p.question }} <span class="small">(보조: {{ p.label | text }} {{ p.value | num(2) }})</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
+  <h3>반증·손절 근접 가설</h3>
+  {% if s9.near %}<ul class="tight">{% for n in s9.near %}<li>☐ {{ n.id }} {{ n.title }} — {{ n.points | join('; ') }}</li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
+  <h3>정책-여건 질문 (user_judgment 빈칸)</h3>
+  {% if s9.policy %}<ul class="tight">{% for g in s9.policy %}<li>☐ {{ g.question }} <span class="small">(보조: {% for a in g.aux %}{{ a.label | text }} {{ a.value | num(2) }}{% if not loop.last %}, {% endif %}{% endfor %})</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
   <h3>기타</h3>
   <ul class="tight">
     <li>☐ config/tax.yaml 의 세율·과세 자리표시를 발간 시점 기준으로 직접 확인 (보고서는 세무 판단을 하지 않음)</li>
     <li>☐ 레버리지·인버스 ETP 는 요건·변동성 손실을 증권사·금융투자협회 안내로 확인</li>
     {% if not pf.get('min_holdings_met', true) %}<li>☐ 편입 후보가 최소 종목 수({{ caps.min }}) 미만 — 유니버스·관문 결과 확인</li>{% endif %}
   </ul>
-  <p class="src">기준일 {{ asof_text }} · 출처: 본 보고서 산출물.</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: 본 보고서 산출물 (모루 정성 근거·가설 평가·정책 보조 수치).</p>
 </section>
 
 {# ============================ 부록 A ============================ #}

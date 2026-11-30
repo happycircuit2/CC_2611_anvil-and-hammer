@@ -70,6 +70,24 @@ def _print_fetch_summary(summary: dict | None) -> None:
         print(f"  {name:<13} {info['status']:<7} {info['rows']:>8}행 · {src}{fb}{extra}")
 
 
+def _run_flash(ctx) -> int:
+    """`run --flash` — 정규 호 단계는 돌리지 않고 활성 가설 점검 1쪽만 만든다 (§8.3)."""
+    from anvil_hammer.errors import AnvilHammerError
+    from anvil_hammer.report.flash import run_flash
+
+    try:
+        path = run_flash(ctx)
+    except ConfigError as exc:
+        print(f"설정 오류: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    except (DataUnavailable, MissingCredentialError, AnvilHammerError) as exc:
+        print(f"데이터 오류: {exc}", file=sys.stderr)
+        return EXIT_DATA
+    print(f"기준일 {ctx.asof} · 가설 점검 플래시 (정규 호 산출물은 건드리지 않음)")
+    print(f"플래시: {path}")
+    return EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(
@@ -93,6 +111,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ctx = build_context(
         config, asof, cadence, force_full_rescreen=getattr(args, "full_rescreen", False)
     )
+    if cadence == "flash":
+        return _run_flash(ctx)
     try:
         result = run(args.command, ctx)
     except ConfigError as exc:
