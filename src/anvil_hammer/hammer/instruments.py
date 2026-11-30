@@ -88,9 +88,17 @@ def match_theme(etp: pd.DataFrame, theme: Any) -> pd.DataFrame:
 
 
 def _f(v: Any) -> float | None:
-    if v is None or (isinstance(v, float) and np.isnan(v)) or pd.isna(v):
+    if v is None or pd.isna(v):
         return None
     return float(v)
+
+
+def _issuer(r: Any) -> str | None:
+    """ETN 발행사 (etp_master 의 추가 열 — 없거나 결측이면 None)."""
+    v = getattr(r, "issuer", None)
+    if r.type != "ETN" or v is None or (not isinstance(v, str) and pd.isna(v)):
+        return None
+    return str(v) or None
 
 
 def _row_checks(r: Any, rules: Any, gap_limit: float) -> list[str]:
@@ -130,7 +138,7 @@ def _warnings(r: Any, lev_weeks: int, leveraged_cap: float, global_gap: float) -
             else f"±2배 수단 합산 상한 {leveraged_cap:.0%}"
         )
     if r.type == "ETN":
-        out.append(f"ETN 발행사({r.issuer or '—'}) 신용위험·조기상환 조건 확인, 만기 —")
+        out.append(f"ETN 발행사({_issuer(r) or '—'}) 신용위험·조기상환 조건 확인, 만기 —")
     gap = _f(r.tracking_gap)
     if gap is not None and abs(gap) > global_gap + 1e-12:
         out.append(f"괴리율 {gap:+.2%} — 전역 기준 {global_gap:.0%} 초과 (테마 기준 적용)")
@@ -171,7 +179,7 @@ def screen(
                     "tracking_gap_limit": gap_limit,
                     "expense_ratio": _f(r.expense_ratio),
                     "close": _f(getattr(r, "close", None)),
-                    "issuer": (getattr(r, "issuer", None) or None) if r.type == "ETN" else None,
+                    "issuer": _issuer(r),
                     "maturity": None,  # KRX Open API 미제공
                     "max_holding_weeks": lev_weeks if lev != 1 else None,
                     "fail_reasons": "; ".join(fails),
@@ -202,7 +210,8 @@ def _rank(df: pd.DataFrame, prefer: list[str]) -> pd.DataFrame:
     by.append("ticker")
     asc.append(True)
     out = df.assign(_failed=~df["eligible"].astype(bool))
-    out = out.sort_values(by, ascending=asc, na_position="last").reset_index(drop=True)
+    out = out.sort_values(by, ascending=asc, na_position="last", kind="mergesort")
+    out = out.reset_index(drop=True)
     ranks = out[~out["_failed"]].groupby(["theme", "leverage"], sort=False).cumcount() + 1
     out["rank"] = pd.array([pd.NA] * len(out), dtype="Int64")
     out.loc[ranks.index, "rank"] = ranks.to_numpy()
@@ -249,6 +258,21 @@ def for_thesis(cands: pd.DataFrame, themes: list[str], direction: str, top: int 
         Pick(r.ticker, r.name, r.type, int(r.leverage), r.theme, r.warnings)
         for r in c.head(top).itertuples(index=False)
     ]
+
+
+def coverage_notes(etp: pd.DataFrame | None) -> list[str]:
+    """일치 판정에 필요한 정보가 비어 후보가 조용히 사라질 수 있는 경우를 알린다."""
+    if etp is None or etp.empty:
+        return []
+    notes = []
+    if etp["underlying"].isna().all():
+        notes.append(
+            "ETP 마스터에 기초지수(underlying)가 없음 (대체 원천) — 상품명으로만 일치 판정, "
+            "'KODEX 200'·'KODEX 인버스' 처럼 이름에 키워드가 없는 상품은 후보에서 빠짐"
+        )
+    if (etp["type"] == "ETN").sum() == 0:
+        notes.append("ETP 마스터에 ETN 이 없음 (대체 원천) — ETF 만 선별")
+    return notes
 
 
 def theme_summary(cands: pd.DataFrame, themes: list[str]) -> dict[str, dict[str, int]]:

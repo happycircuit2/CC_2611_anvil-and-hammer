@@ -15,6 +15,8 @@
 - **불균형 플래그**: |Z| ≥ imbalance_z (경계 포함).
 - **파생 지표**: `derived: "fed_funds - bok_base_rate"` 처럼 지표 id·숫자·`+ - * /`·괄호만 쓰는 식.
   피연산자 날짜의 합집합에서 각 값을 직전 값으로 채운(as-of) 뒤 계산한다(모든 피연산자가 시작된 뒤부터).
+  피연산자 직전 관측이 그 주기의 '오래된 값' 기준(`STALE_DAYS`)보다 오래된 날짜는 계산하지 않는다
+  → 한 피연산자가 갱신을 멈추면 파생 지표도 그 시점에서 끝나 오래된 값으로 표시된다.
 - 결측 지표는 `status = "missing"` 으로 두고 진행한다(CSV 에는 "—").
 """
 
@@ -142,10 +144,24 @@ def _evaluate(node: ast.AST, env: dict[str, pd.Series]) -> Any:
     raise AssertionError(type(node).__name__)  # expression_names 가 먼저 걸러낸다
 
 
-def evaluate_expression(expr: str, operands: dict[str, pd.Series]) -> pd.Series:
-    """피연산자 시계열을 날짜 합집합에 as-of 정렬(직전 값 채움)한 뒤 식을 계산한다."""
-    frame = pd.concat(operands, axis=1, sort=True).sort_index(kind="mergesort").ffill()
-    frame = frame.dropna(how="any")
+def evaluate_expression(
+    expr: str, operands: dict[str, pd.Series], max_age_days: dict[str, int] | None = None
+) -> pd.Series:
+    """피연산자 시계열을 날짜 합집합에 as-of 정렬(직전 값 채움)한 뒤 식을 계산한다.
+
+    max_age_days: 피연산자별로 직전 관측이 이 일수보다 오래되면 그 날짜는 계산하지 않는다
+    (한 피연산자가 갱신을 멈췄는데 파생 지표가 최신처럼 보이는 것을 막는다).
+    """
+    frame = pd.concat(operands, axis=1, sort=True).sort_index(kind="mergesort")
+    filled = frame.ffill()
+    if max_age_days:
+        for k, s in operands.items():
+            if k not in max_age_days:
+                continue
+            seen = pd.Series(s.index, index=s.index).reindex(frame.index).ffill()
+            age = (frame.index - pd.DatetimeIndex(seen)).days
+            filled.loc[np.asarray(age > max_age_days[k]), k] = np.nan
+    frame = filled.dropna(how="any")
     env = {k: frame[k] for k in operands}
     out = _evaluate(ast.parse(expr, mode="eval"), env)
     if not isinstance(out, pd.Series):  # 상수식
@@ -319,7 +335,12 @@ class MacroPanel:
                 if missing:
                     self.notes.append(f"{sid}: 피연산자 결측 {missing} → 계산 안 함")
                     continue
-                self._series[sid] = evaluate_expression(expr, operands).rename(sid)
+                ages = {n: STALE_DAYS[infer_freq(s)] for n, s in operands.items()}
+                derived = evaluate_expression(expr, operands, ages).rename(sid)
+                if derived.empty:
+                    self.notes.append(f"{sid}: 피연산자 날짜가 겹치지 않음 → 계산 안 함")
+                    continue
+                self._series[sid] = derived
                 units = {self.units.get(n, "") for n in names}
                 self.units[sid] = units.pop() if len(units) == 1 else ""
                 self.sources[sid] = "derived"

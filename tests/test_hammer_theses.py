@@ -232,3 +232,105 @@ def test_hedge_draft():
 def test_created_after_asof_is_noted():
     ev = evaluate(card(created=date(2026, 12, 15)), usd_panel(1450))
     assert ev.elapsed_weeks < 0 and any("created" in n for n in ev.notes)
+
+
+# --------------------------------------------------------------------------- 리뷰 반영 회귀 테스트
+def rate_panel(gap_last: float) -> MacroPanel:
+    idx = bdays(300)
+    fed = series(idx, np.full(300, 3.0))
+    bok_vals = np.full(300, 3.0)
+    bok_vals[-1] = 3.0 - gap_last
+    return MacroPanel(
+        macro_frame({"fed_funds": fed, "bok_base_rate": series(idx, bok_vals)}),
+        ASOF,
+        RULES,
+        10,
+        1.0,
+    )
+
+
+def test_zero_or_negative_entry_ref_does_not_crash_and_pnl_is_points():
+    c = card(
+        theme="usdkrw",
+        ref_metric="us_kr_rate_gap",
+        entry_ref=0.0,
+        stop=-0.5,
+        target=1.0,
+        falsification=[{"metric": "us_kr_rate_gap", "rule": "close < -0.5"}],
+    )
+    ev = evaluate(c, rate_panel(0.25))
+    assert ev.pnl is None and ev.pnl_points == pytest.approx(0.25)
+    assert any("손익률" in n for n in ev.notes)
+    c = card(
+        ref_metric="us_kr_rate_gap",
+        entry_ref=-1.0,
+        stop=-2.0,
+        target=1.0,
+        falsification=[{"metric": "us_kr_rate_gap", "rule": "close < -2"}],
+    )
+    ev = evaluate(c, rate_panel(-1.367))  # 지표 하락 → 롱 가설 손실
+    assert ev.pnl is None and ev.pnl_points == pytest.approx(-0.367)
+
+
+def ktb_panel(last: float) -> MacroPanel:
+    vals = np.full(300, 3.6)
+    vals[-1] = last
+    return MacroPanel(macro_frame({"ktb_10y": series(bdays(300), vals)}), ASOF, RULES, 10, 1.0)
+
+
+def test_inverse_priced_ref_requires_ref_sign_and_evaluates_consistently():
+    base = {
+        "theme": "kr_duration",
+        "ref_metric": "ktb_10y",
+        "falsification": [{"metric": "ktb_10y", "rule": "close > 3.8 for 5 days"}],
+        "instrument_candidates": ["kr_duration"],
+    }
+    # 금리로 표시한 채권 롱 가설인데 ref_sign 을 빠뜨리면 → 설정 오류 (모순 방지)
+    with pytest.raises(ConfigError, match="ref_sign: -1"):
+        evaluate(card(**base, entry_ref=3.5, target=3.6, stop=3.4), ktb_panel(3.5))
+    c = card(**base, ref_sign=-1, entry_ref=3.5, target=3.0, stop=3.7)
+    assert c.ref_direction == -1
+    ev = evaluate(c, ktb_panel(3.4))
+    assert pytest.approx((3.4 - 3.0) / (3.7 - 3.4)) == ev.R  # 금리 하락이 이익
+    assert ev.pnl == pytest.approx(-(3.4 / 3.5 - 1)) and ev.pnl > 0
+    assert ev.stage.direction == 1  # 단계·수단은 카드 방향(채권 롱) 기준
+    assert evaluate(c, ktb_panel(3.75)).stop_hit is True
+
+
+def test_ref_sign_validator_order():
+    with pytest.raises(ValueError, match="target < entry_ref < stop"):
+        card(ref_sign=-1, entry_ref=3.5, target=3.6, stop=3.4)
+
+
+def test_unknown_instrument_candidate_is_config_error():
+    with pytest.raises(ConfigError, match="ETF_USD_FUT"):
+        th.evaluate_card(
+            card(instrument_candidates=["ETF_USD_FUT"]),
+            usd_panel(1450),
+            RULES.stages,
+            ASOF,
+            8,
+            theme_keys={"usdkrw"},
+        )
+    ev = th.evaluate_card(
+        card(theme="unassigned"), usd_panel(1450), RULES.stages, ASOF, 8, theme_keys={"usdkrw"}
+    )
+    assert any("instruments.yaml 에 없음" in n for n in ev.notes)
+
+
+def test_leveraged_only_picks_shorten_holding_for_long_thesis():
+    c = card(created=ASOF - timedelta(weeks=10))
+    ev = th.evaluate_card(c, usd_panel(1450), RULES.stages, ASOF, 8, leveraged_only=True)
+    assert ev.max_weeks == 8 and ev.suggestion == "exit-review"
+    assert any("1배 후보 없음" in n for n in ev.notes)
+    assert evaluate(c, usd_panel(1450)).suggestion == "maintain"
+
+
+def test_stale_or_short_history_drafts():
+    stale = row(2.5, 125.0)
+    stale.stale = True
+    assert th.draft_from_imbalance(stale, ASOF, set()) is None
+    short = row(2.5, 125.0)
+    short.z_years, short.short_history = 1.06, True
+    d = th.draft_from_imbalance(short, ASOF, set())
+    assert "최근 1.06년 평균" in d.hypothesis and "Z 창보다 짧음" in d.hypothesis

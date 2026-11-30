@@ -70,9 +70,9 @@ def test_per_thesis_cap_truncates():
 
 def test_r_below_one_is_zero_and_stage_two_is_zero():
     s = size_one(x(R=0.99), BAL, RULES)
-    assert s.capped == 0 and any("진입 금지" in r for r in s.reasons)
+    assert s.capped == 0 and any("비대칭 조건 미충족" in r for r in s.reasons)
     s = size_one(x(stage=2), BAL, RULES)
-    assert s.capped == 0 and any("신규 진입 비중 0" in r for r in s.reasons)
+    assert s.capped == 0 and any("신규 제안 비중 0" in r for r in s.reasons)
 
 
 def test_unknown_stage_uses_multiplier_one_with_note():
@@ -137,3 +137,25 @@ def test_conservative_preset_limits():
     rows, summary = size_all([x("A", conviction=3)], cons, RULES)
     assert rows[0].weight == pytest.approx(0.045)  # 0.03 × 1.5 (< 가설 상한 5%)
     assert summary["leveraged_cap"] == 0.0
+
+
+def test_non_positive_reference_uses_per_thesis_cap_not_missing():
+    s = size_one(x(current=-0.5, stop=-1.0), BAL, RULES)
+    assert s.risk_cap is None and s.binding == "formula" and s.capped == pytest.approx(0.05)
+    assert any("risk_cap 계산 불가" in r for r in s.reasons)
+    assert not any("결측" in r for r in s.reasons)
+
+
+def test_rounded_total_never_exceeds_cap():
+    inputs = [x(f"H{i}", f"t{i}", conviction=3) for i in range(3)]  # 3 × 0.075 → 0.2/0.225 축소
+    rows, summary = size_all(inputs, BAL, RULES)
+    assert summary["total_weight"] <= BAL.hammer_total_cap
+    assert sum(r.weight for r in rows) <= BAL.hammer_total_cap
+    assert rows[0].weight == 0.066666
+
+
+def test_asym_divisor_override():
+    rows, summary = size_all([x(R=2.0)], BAL, RULES, asym_divisor=2.0)
+    assert rows[0].asym_mult == 1.0 and summary["asym_divisor"] == 2.0
+    rows, _ = size_all([x(R=2.0)], BAL, RULES)
+    assert rows[0].asym_mult == pytest.approx(2 / 3)

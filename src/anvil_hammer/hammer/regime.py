@@ -12,7 +12,7 @@ Z = +2 → 100 (포화), Z = −2 → 0. 즉 RiskScore 50 은 모든 구성요�
 구성요소 (스트레스 Z, 모두 asof 이하 마지막 관측 기준)
 | 이름 | 정의 | 입력 |
 |---|---|---|
-| trend_down | −(KOSPI 200일선 괴리 %) / trend_gap_scale_pct (기본 5%p = Z 1) | kospi_200dma_gap (없으면 kospi 로 계산) |
+| trend_down | −(KOSPI 이동평균 괴리 %) / trend_gap_scale_pct (기본 5%p = Z 1) | kospi 로 `stages.trend_ma_days` 이동평균 계산 (이력 부족 시 kospi_200dma_gap) |
 | vkospi_z | VKOSPI 10년 롤링 Z | vkospi |
 | rate_spike | 국고채 3년·10년 1개월 변화(%p)의 롤링 Z 평균 | ktb_3y, ktb_10y |
 | fx_spike_z | 원/달러 1개월 변화율(%)의 롤링 Z | usdkrw |
@@ -100,17 +100,21 @@ Calc = Callable[[MacroPanel, RegimeRules, StageRules], tuple[float | None, dict[
 
 
 def _trend_down(panel: MacroPanel, rules: RegimeRules, stages: StageRules):
-    gap_s = panel.series("kospi_200dma_gap")
-    src = "kospi_200dma_gap"
-    if gap_s.empty and panel.has("kospi"):
-        px = panel.series("kospi")
-        ma = px.rolling(stages.trend_ma_days, min_periods=stages.trend_ma_days).mean()
-        gap_s = ((px / ma - 1.0) * 100.0).dropna()
-        src = "kospi"
+    # 테마 단계와 같은 이동평균 길이(stages.trend_ma_days)를 쓰도록 kospi 에서 직접 계산하고,
+    # kospi 이력이 모자랄 때만 KRX 원천의 200일선 괴리(kospi_200dma_gap)를 쓴다.
+    px = panel.series("kospi")
+    n = stages.trend_ma_days
+    gap_s = pd.Series(dtype="float64")
+    src = "kospi"
+    if len(px) >= n:
+        gap_s = ((px / px.rolling(n, min_periods=n).mean() - 1.0) * 100.0).dropna()
+    if gap_s.empty:
+        gap_s, src = panel.series("kospi_200dma_gap"), "kospi_200dma_gap"
     gap, ts = last_valid(gap_s)
     if gap is None or not _fresh(panel, src, ts):
         return None, {}, "KOSPI 200일선 괴리 결측"
-    return -gap / rules.trend_gap_scale_pct, {"kospi_200dma_gap": gap, "as_of": _date(ts)}, ""
+    inputs = {"kospi_ma_gap_pct": gap, "ma_days": n if src == "kospi" else 200, "as_of": _date(ts)}
+    return -gap / rules.trend_gap_scale_pct, inputs, ""
 
 
 def _vkospi(panel: MacroPanel, rules: RegimeRules, stages: StageRules):

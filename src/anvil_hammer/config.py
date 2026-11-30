@@ -369,6 +369,9 @@ class ThesisCard(_Strict):
     instrument_candidates: list[str] = []
     #: (P3) entry_ref·target·stop 이 표시된 기준 지표 id. 없으면 theme → 첫 'close' 반증 규칙 지표 순으로 추정
     ref_metric: str | None = None
+    #: (P3) 기준 지표가 수단(direction) 쪽으로 움직이면 1, 반대로 움직이면 -1
+    #: (예: 국고채 금리로 표시한 채권 롱 가설 → -1, 금리가 내려야 이익). 가격 순서 검사도 이 부호를 따른다.
+    ref_sign: Literal[1, -1] = 1
     entry_ref: float
     target: float
     stop: float
@@ -376,19 +379,19 @@ class ThesisCard(_Strict):
     max_holding_weeks: int = Field(ge=1)
     review_log: list[ReviewLogEntry] = []
 
+    @property
+    def ref_direction(self) -> int:
+        """기준 지표 기준 방향: +1 이면 기준 지표가 올라야 이익, -1 이면 내려야 이익."""
+        return (1 if self.direction == "long" else -1) * self.ref_sign
+
     @model_validator(mode="after")
     def _price_order(self) -> ThesisCard:
-        lo, hi = (self.stop, self.target) if self.direction == "long" else (self.target, self.stop)
+        rising = self.ref_direction > 0
+        lo, hi = (self.stop, self.target) if rising else (self.target, self.stop)
         if not lo < self.entry_ref < hi:
-            raise ValueError(
-                f"{self.id}: {self.direction} 가설은 "
-                + (
-                    "stop < entry_ref < target"
-                    if self.direction == "long"
-                    else "target < entry_ref < stop"
-                )
-                + " 이어야 한다"
-            )
+            order = "stop < entry_ref < target" if rising else "target < entry_ref < stop"
+            sign = "" if self.ref_sign == 1 else " (ref_sign -1: 기준 지표 반대 방향)"
+            raise ValueError(f"{self.id}: {self.direction} 가설{sign}은 {order} 이어야 한다")
         return self
 
 

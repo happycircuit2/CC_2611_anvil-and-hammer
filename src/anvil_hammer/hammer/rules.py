@@ -22,6 +22,7 @@
 - `for N days|obs` 는 최근 N개 관측이 **모두** 조건을 만족해야 참 (일별 지표가 아니면 평가 불가).
 - `for N weeks|months` 는 각 주·월의 마지막 관측(진행 중인 기간 포함)을 표본으로 최근 N개 모두 만족.
 - 변화 정의는 대시보드와 같다(`indicators.change_series`). 결측·자료 부족이면 결과는 **None**("—").
+  지표의 최신 관측에서 필드 값을 계산할 수 없으면(예: 1개월 전 값 결측) 더 오래된 값으로 판정하지 않고 None.
 - 경계: `<` 는 같으면 거짓, `<=` 는 같으면 참. 비교 전에 값을 소수 9자리로 반올림한다.
 - 동등 비교(`==`, `!=`)는 부동소수 비교라 허용하지 않는다.
 
@@ -198,6 +199,16 @@ def evaluate_rule(panel: MacroPanel, metric: str, rule: Rule) -> RuleResult:
     if s.empty:
         why = "지표 결측" if not panel.has(metric) else "값 계산 불가 (이력 부족)"
         return RuleResult(metric, rule, None, reason=why)
+    latest = panel.series(metric).index[-1]
+    if s.index[-1] != latest:
+        # 최신 관측에서 필드를 계산할 수 없으면 더 오래된 값으로 판정하지 않는다
+        return RuleResult(
+            metric,
+            rule,
+            None,
+            as_of=latest.strftime("%Y-%m-%d"),
+            reason=f"최신 관측({latest:%Y-%m-%d})에서 값 계산 불가 — 평가 불가",
+        )
     cmp = OPS[rule.op]
     if rule.window is None:
         sample = s.iloc[-1:]

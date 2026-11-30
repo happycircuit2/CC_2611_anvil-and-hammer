@@ -132,3 +132,14 @@ def test_inverse_priced_theme_uses_price_sign():
     est = estimate_stage(p, "kr_duration", sig, RULES.stages)
     assert est.signals["trend_gap_pct"] > 0 and est.stage in (1, 2)
     assert any("가격 반대 방향 기준" in e for e in est.evidence)
+
+
+def test_fundamentals_ignore_change_older_than_latest_observation():
+    n = 600
+    exports = series(month_ends(24).delete(-2), wave(23, 10, 1, 9))  # 마지막 직전 월 결측
+    p = panel({"kospi": series(bdays(n), wave(n, 100, 3, 50, 0.03)), "exports_yoy": exports})
+    sig = ThemeSignals(price="kospi", fundamentals={"exports_yoy": 1})
+    rules = RULES.stages.model_copy(update={"lookback_months": 1})
+    est = estimate_stage(p, "kospi_beta", sig, rules)
+    assert "fundamental_score" not in est.signals
+    assert any("펀더멘털" in m for m in est.missing)

@@ -69,8 +69,10 @@ def resolve_ref_metric(
     return None, ""
 
 
-def check_card(card: ThesisCard, rules: list[Rule], known: set[str]) -> None:
-    """알 수 없는 지표 id 는 오타일 가능성이 커서 설정 오류로 멈춘다."""
+def check_card(
+    card: ThesisCard, rules: list[Rule], known: set[str], theme_keys: set[str] | None = None
+) -> None:
+    """알 수 없는 지표 id·수단 테마 키는 오타일 가능성이 커서 설정 오류로 멈춘다."""
     bad = sorted({f.metric for f in card.falsification} - known)
     if card.ref_metric and card.ref_metric not in known:
         bad.append(card.ref_metric)
@@ -79,15 +81,34 @@ def check_card(card: ThesisCard, rules: list[Rule], known: set[str]) -> None:
             f"가설 {card.id}: 알 수 없는 지표 {sorted(set(bad))} "
             "(hammer_rules.yaml 지표 id 또는 보조 시리즈 kospi)"
         )
+    if theme_keys is not None:
+        unknown = sorted(set(card.instrument_candidates) - theme_keys)
+        if unknown:
+            raise ConfigError(
+                f"가설 {card.id}: instrument_candidates 의 {unknown} 는 instruments.yaml 테마가 아님 "
+                f"(가능: {sorted(theme_keys)})"
+            )
+
+
+def check_ref_sign(card: ThesisCard, ref: str | None, stage_rules: StageRules) -> None:
+    """기준 지표가 테마 가격 시리즈면 그 부호(price_sign)와 카드 ref_sign 이 같아야 한다."""
+    sig = stage_rules.themes.get(card.theme)
+    if ref is None or sig is None or sig.price != ref or sig.price_sign == card.ref_sign:
+        return
+    raise ConfigError(
+        f"가설 {card.id}: 기준 지표 {ref} 는 {card.theme} 테마 수단과 반대로 움직인다 "
+        f"(stages.themes.{card.theme}.price_sign = {sig.price_sign}) — 카드에 "
+        f"ref_sign: {sig.price_sign} 를 지정하고 entry_ref·target·stop 순서를 맞출 것"
+    )
 
 
 def compute_r(
-    direction: str, current: float | None, target: float, stop: float
+    direction: str | int, current: float | None, target: float, stop: float
 ) -> tuple[float | None, bool | None, bool | None]:
-    """(R, 손절선 도달, 목표 도달)."""
+    """(R, 손절선 도달, 목표 도달). direction: "long"/"short" 또는 기준 지표 방향 부호(+1/−1)."""
     if current is None:
         return None, None, None
-    s = 1.0 if direction == "long" else -1.0
+    s = float(direction) if isinstance(direction, int) else (1.0 if direction == "long" else -1.0)
     reward = s * (target - current)
     risk = s * (current - stop)
     if risk <= 0:
@@ -109,6 +130,7 @@ class ThesisEval:
     stop_hit: bool | None = None
     target_hit: bool | None = None
     pnl: float | None = None
+    pnl_points: float | None = None
     results: list[RuleResult] = field(default_factory=list)
     falsified: bool | None = None
     elapsed_weeks: float = 0.0
@@ -158,11 +180,15 @@ def evaluate_card(
     stage_rules: StageRules,
     asof: date,
     leveraged_max_weeks: int,
+    theme_keys: set[str] | None = None,
+    leveraged_only: bool = False,
 ) -> ThesisEval:
+    """카드 하나 평가. leveraged_only: 통과한 수단 후보가 레버리지·인버스뿐인지 (최대 보유 단축)."""
     rules = parse_card_rules(card)
     known = panel.known_ids()
-    check_card(card, rules, known)
+    check_card(card, rules, known, theme_keys)
     ref, src = resolve_ref_metric(card, rules, known)
+    check_ref_sign(card, ref, stage_rules)
     ev = ThesisEval(card, rules, ref, src)
     if ref is None:
         ev.notes.append("기준 지표를 정할 수 없음 — ref_metric 지정 필요 (R·손익 '—')")
@@ -174,10 +200,16 @@ def evaluate_card(
             ev.current, ev.current_date = v, ts.strftime("%Y-%m-%d")
             if panel.is_stale(ref):
                 ev.notes.append(f"기준 지표 {ref} 오래된 값 ({ev.current_date})")
-    ev.R, ev.stop_hit, ev.target_hit = compute_r(card.direction, ev.current, card.target, card.stop)
+    s = card.ref_direction
+    ev.R, ev.stop_hit, ev.target_hit = compute_r(s, ev.current, card.target, card.stop)
     if ev.current is not None:
-        s = 1.0 if card.direction == "long" else -1.0
-        ev.pnl = s * (ev.current / card.entry_ref - 1.0)
+        ev.pnl_points = s * (ev.current - card.entry_ref)
+        if card.entry_ref > 0 and ev.current > 0:
+            ev.pnl = s * (ev.current / card.entry_ref - 1.0)
+        else:
+            ev.notes.append("기준 지표가 0 이하라 손익률 '—' (pnl_points 는 기준 지표 단위 차이)")
+    if theme_keys is not None and card.theme not in theme_keys:
+        ev.notes.append(f"테마 {card.theme} 는 instruments.yaml 에 없음 — 수단 후보 없음")
     ev.results = [
         evaluate_rule(panel, f.metric, r) for f, r in zip(card.falsification, rules, strict=True)
     ]
@@ -189,10 +221,13 @@ def evaluate_card(
     if ev.elapsed_weeks < 0:
         ev.notes.append("created 가 기준일 이후")
     ev.max_weeks = card.max_holding_weeks
-    if card.direction == "short":
+    if card.direction == "short" or leveraged_only:
         ev.max_weeks = min(card.max_holding_weeks, leveraged_max_weeks)
         if ev.max_weeks < card.max_holding_weeks:
-            ev.notes.append(f"숏(인버스) 수단 — 최대 보유 {ev.max_weeks}주로 단축")
+            why = (
+                "숏(인버스) 수단" if card.direction == "short" else "1배 후보 없음(레버리지 수단만)"
+            )
+            ev.notes.append(f"{why} — 일일 재조정 상품이라 최대 보유 {ev.max_weeks}주로 단축")
     ev.over_holding = ev.elapsed_weeks > ev.max_weeks
     direction = 1 if card.direction == "long" else -1
     ev.stage = estimate_stage(
@@ -211,6 +246,7 @@ def review_log_entry(ev: ThesisEval, asof: date, weight: float) -> dict[str, Any
         "ref_metric": ev.ref_metric,
         "current": None if ev.current is None else round(ev.current, 6),
         "pnl": None if ev.pnl is None else round(ev.pnl, 6),
+        "pnl_points": None if ev.pnl_points is None else round(ev.pnl_points, 6),
         "R": None if ev.R is None else round(ev.R, 4),
         "falsified": ev.falsified,
         "triggered": [f"{r.metric}: {r.rule.text}" for r in ev.triggered],
@@ -227,8 +263,8 @@ def _round(x: float) -> float:
 def draft_from_imbalance(
     row: IndicatorRow, asof: date, theme_keys: set[str], max_weeks: int = 26
 ) -> ThesisCard | None:
-    """불균형 지표 → 평균 회귀 가정 초안 카드 (status: draft, conviction 0)."""
-    if not row.imbalance or row.z is None or row.z_mean is None or not row.z_std:
+    """불균형 지표 → 평균 회귀 가정 초안 카드 (status: draft, conviction 0). 오래된 값이면 만들지 않는다."""
+    if not row.imbalance or row.z is None or row.z_mean is None or not row.z_std or row.stale:
         return None
     z, mu, sd, lvl = row.z, row.z_mean, row.z_std, row.level
     assert lvl is not None
@@ -239,6 +275,8 @@ def draft_from_imbalance(
     theme = row.id if row.id in theme_keys else "unassigned"
     z_stop = round(z + 1.0, 2) if up else round(z - 1.0, 2)
     rule = f"z >= {z_stop}" if up else f"z <= {z_stop}"
+    basis = "Z 창" if row.z_years is None else f"최근 {row.z_years:g}년"
+    short = " (이력이 Z 창보다 짧음)" if row.short_history else ""
     data = {
         "id": f"D-{asof:%Y%m%d}-{row.id}",
         "title": f"{row.label} 불균형 (Z {z:+.2f}) — 평균 회귀 가설 초안",
@@ -247,7 +285,7 @@ def draft_from_imbalance(
         "direction": direction,
         "theme": theme,
         "hypothesis": (
-            f"{row.label}이(가) 10년 평균 대비 {z:+.2f}σ 로 불균형 플래그가 켜졌다. "
+            f"{row.label}이(가) {basis} 평균 대비 {z:+.2f}σ 로 불균형 플래그가 켜졌다{short}. "
             f"평균 쪽으로 되돌아온다는 가정의 자동 초안이며(기준 지표 {row.id} 기준 {direction}), "
             "방향·수단·확신도·가격 수준은 사용자가 검토해 정한다. 검토 대상일 뿐 매매 권유가 아니다."
         ),

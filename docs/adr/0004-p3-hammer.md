@@ -16,23 +16,31 @@ NAV 의 시차로 괴리율이 2~3% 로 보임.
 ## Decision
 
 1. **Z-점수**: 시간 기준 창 (t − ⌊10 × 365.25⌋일, t], 표본 std(ddof=1). 관측 8개·이력 1년(`zscore.min_history_years`)
-   미만이거나 std ≈ 0 이면 결측. 창보다 짧은 이력은 `short_history` 로 표시하고 그대로 쓴다.
+   미만이거나 std ≈ 0 이면 결측. 창보다 짧은 이력은 `short_history` 로 표시하고 그대로 쓴다. 파생 지표는 피연산자를
+   as-of 로 맞추되, 피연산자 직전 관측이 '오래된 값' 기준을 넘는 날짜는 계산하지 않는다.
 2. **N개월 변화**: 절대 변화(지표 단위). 월말 기준일은 N개월 전 월말로 맞춘다. 10일보다 오래된 이전 값은 결측
    (분기 자료의 1개월 변화 = "—"). 반증 규칙에서만 `pct_change_*`(%) 를 따로 제공한다.
 3. **RiskScore**: 구성요소를 '위험 쪽이 +' 인 스트레스 Z 로 바꾸고 `clip(50 + 25·Z, 0, 100)` → 가중 평균.
-   결측 구성요소는 빼고 재정규화, `coverage` 로 보고. 추세 하락은 Z 대신 200일선 괴리 수준(−5%p = Z 1)을 쓴다 —
-   KOSPI 이력이 짧아도 계산되게. 경계값은 Neutral 포함, 점수는 소수 6자리 반올림 후 비교.
+   결측 구성요소는 빼고 재정규화, `coverage` 로 보고. 추세 하락은 Z 대신 이동평균 괴리 수준(−5%p = Z 1)을 쓴다 —
+   KOSPI 이력이 짧아도 계산되게. 이동평균 길이는 테마 단계와 같은 `stages.trend_ma_days` 로 kospi 에서 직접 계산한다.
+   경계값은 Neutral 포함, 점수는 소수 6자리 반올림 후 비교.
 4. **붐-버스트 단계**: 테마별 입력(가격·쏠림·펀더멘털)을 `hammer_rules.stages.themes` 에 둔다(코드에 매핑 없음).
    판정은 순수 함수 `reflexivity.decide` 의 표 — 결측 신호는 판정을 막지도 근거가 되지도 않는다. 쏠림 Z 는 대리 지표
    중 최댓값(보수적). 숏 가설은 가격 부호를 뒤집어 같은 규칙으로 추정하고, 롱 방향 쏠림 지표는 쓰지 않는다.
 5. **반증 규칙**: 작은 정규식 문법(`field op number [for N unit]`). 동등 비교 금지, 잘못된 규칙·알 수 없는 지표는
    `ConfigError`(종료 코드 2). 평가 불가는 None 이며 '충족'이 아니다.
-6. **가설 기준 지표**: `ThesisCard.ref_metric`(선택) 추가. 가격 수준이 어느 지표 단위인지 명시하지 않으면 R 을 계산할
-   수 없기 때문. 없으면 theme → 첫 `close` 규칙 지표 순으로 추정.
+6. **가설 기준 지표**: `ThesisCard.ref_metric`·`ref_sign`(선택) 추가. 가격 수준이 어느 지표 단위인지, 그 지표가 수단과
+   같은 방향인지 알아야 R·손익·손절을 계산할 수 있기 때문. `direction` 은 **수단 방향**(롱 = +배율, 숏 = 인버스)이고
+   기준 지표 방향 = direction × ref_sign. 가격 순서 검사도 이 부호를 따른다(기본 1 이면 P0 와 같음). 기준 지표가 테마
+   가격 시리즈인데 `price_sign` 과 ref_sign 이 다르면 설정 오류(채권 롱을 금리로 표시하는 모순 방지). 손익률은 기준
+   지표·entry_ref 가 양수일 때만, 그 밖에는 `pnl_points`(단위 차이).
 7. **상태 제안 우선순위**: closed → (반증 · 손절 · 기간 초과 = exit-review) → 목표 도달 = close → (단계 2 · R < 1 = reduce)
-   → maintain. 숏은 인버스(일일 재조정) 수단뿐이라 최대 보유를 `leveraged_max_holding_weeks` 로 단축.
+   → maintain. 숏(인버스뿐)이거나 통과한 수단 후보가 레버리지·인버스뿐이면 일일 재조정 상품이라 최대 보유를
+   `leveraged_max_holding_weeks` 로 단축. 반증 규칙은 지표 최신 관측에서 계산한 값으로만 판정한다.
 8. **사이징 순서**: 가설별 min(공식, risk_cap, per_thesis_cap) → 같은 테마 합산 비례 축소 → 망치 총량 비례 축소.
    R < 1 → 0(명시 규칙, `clip(R/3)` 만으로는 0 이 아님), 단계 미확인 → 단계 배수 1.0(메모). 비중은 1배 수단 기준 노출.
+   비대칭 분모는 사용자 설정 `settings.hammer.min_asymmetry_R`(§9) — `hammer_rules.sizing.asym_divisor` 와 다르면 메모.
+   risk_cap 은 기준 지표가 양수 가격일 때만(금리차·YoY 는 가설 상한만). 최종 비중은 소수 6자리 **내림**(합계 ≤ 상한).
 9. **수단 선별**: `ThemeDef` 에 `exclude_keywords`(커버드콜·혼합·섹터 지수 제외)와 테마별 `max_abs_tracking_gap`
    (미국 지수 3%) 추가. 순위는 (테마, 배율)별. 가설 후보는 |배율| 작은 순(1배 우선).
 10. **초안**: 불균형 지표마다 평균 회귀 가정의 `status: draft`, `conviction: 0` 카드(목표 Z ±1, 손절 +0.5σ),
@@ -57,5 +65,5 @@ NAV 의 시차로 괴리율이 2~3% 로 보임.
 - 어려워지는 것: 새 설정 키(아래)가 생겨 YAML 과 모델을 함께 고쳐야 한다. 쏠림 데이터가 없는 동안 단계 신뢰도는 low.
 - 계약 변경(모두 추가형, 기본값 있음): `ZScoreRules.min_history_years`, `RegimeRules.score_per_z·trend_gap_scale_pct`,
   `StageRules.price_surge_z·crowding_drop_z·lookback_months·themes`(`ThemeSignals`), `ThemeDef.exclude_keywords·max_abs_tracking_gap`,
-  `ThesisCard.ref_metric`.
+  `ThesisCard.ref_metric·ref_sign`(+ `ref_direction` 속성, 가격 순서 검사가 ref_sign 을 따름 — 기본값이면 기존과 같음).
 - 다시 볼 것: pykrx 로그인 또는 다른 수급 원천, KOSPI 지수 이력 연장(10년), 금·미국 지수 가격 시리즈 추가, ETN 만기 원천.

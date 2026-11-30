@@ -159,3 +159,12 @@ def test_rule_is_frozen_dataclass():
     assert isinstance(r, Rule)
     with pytest.raises(AttributeError):
         r.op = "<"  # type: ignore[misc]
+
+
+def test_rule_is_not_evaluated_on_an_older_value_when_latest_change_is_missing():
+    # 10월 값이 빠진 월간 지표: 11월 1개월 변화는 계산 불가 → 9월 변화로 판정하지 않는다
+    idx = month_ends(12).delete(-2)
+    vals = np.arange(11.0) * -1
+    p = panel({"exports_yoy": series(idx, vals)})
+    trig, r = ev(p, "exports_yoy", "change_1m <= -0.5")
+    assert trig is None and "최신 관측" in r.reason

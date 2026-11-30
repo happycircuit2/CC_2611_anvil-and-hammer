@@ -227,3 +227,14 @@ def test_dashboard_keeps_missing_indicators_and_writes_dash(tmp_path):
     assert ",—," in line and line.endswith("데이터 결측")
     back = pd.read_csv(path, na_values=["—"])
     assert back.loc[back["id"] == "usdkrw", "chg_1m"].notna().all()
+
+
+def test_derived_stops_when_an_operand_goes_stale():
+    fed = series(month_ends(12, pd.Timestamp("2026-03-31")), np.full(12, 4.0))  # 3월 이후 갱신 없음
+    bok = series(bdays(400), np.full(400, 2.5))
+    rules = repo_rules()
+    p = panel_of({"fed_funds": fed, "bok_base_rate": bok}, rules)
+    gap = p.series("us_kr_rate_gap")
+    assert gap.index[-1] <= pd.Timestamp("2026-07-09")  # 3-31 + 월 자료 오래된 값 기준 100일
+    row = row_for(p, rules, "us_kr_rate_gap")
+    assert row.stale is True and "오래된 값" in row.note

@@ -241,3 +241,49 @@ def test_jsonable():
         "e": [0.123457],
         "f": True,
     }
+
+
+def test_hedge_draft_skipped_when_kospi_short_card_exists(hproject, monkeypatch):
+    real = regime.assess
+
+    def risk_off(*a, **k):
+        res = real(*a, **k)
+        res.label = regime.RISK_OFF
+        return res
+
+    monkeypatch.setattr(regime, "assess", risk_off)
+    hedge = {
+        "id": "H-HEDGE",
+        "title": "헤지",
+        "created": date(2026, 11, 1),
+        "status": "active",
+        "direction": "short",
+        "theme": "kospi_beta",
+        "hypothesis": "h",
+        "falsification": [{"metric": "kospi", "rule": "z > 5"}],
+        "ref_metric": "kospi",
+        "entry_ref": 3000.0,
+        "target": 2500.0,
+        "stop": 3300.0,
+        "conviction": 1,
+        "max_holding_weeks": 8,
+    }
+    (hproject / "theses" / "H-HEDGE.yaml").write_text(
+        yaml.safe_dump(hedge, allow_unicode=True), encoding="utf-8"
+    )
+    ctx = ctx_for(hproject)
+    hammer_stage(ctx)
+    h = ctx.artifacts["hammer"]
+    assert not any("hedge" in d for d in h["drafts"])
+    assert any("이미 있어 헤지 초안" in n for n in h["notes"])
+
+
+def test_leveraged_only_candidates_shorten_holding(hproject):
+    from hammer_data import etp_frame, etp_row
+
+    etp = etp_frame([etp_row("9", "KODEX 미국달러선물레버리지", "미국달러선물지수", leverage=2)])
+    ctx = ctx_for(hproject)
+    h = run_hammer(ctx, etp=etp)
+    t = next(x for x in h["theses"] if x["id"] == "H-2026-11-01")
+    assert [p["leverage"] for p in t["instruments"]] == [2]
+    assert t["max_holding_weeks"] == ctx.config.settings.hammer.leveraged_max_holding_weeks

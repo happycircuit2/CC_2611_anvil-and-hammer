@@ -40,7 +40,7 @@ STAGE_LABELS = {0: "미인지", 1: "자기강화", 2: "괴리 확대", 3: "반�
 STAGE_HINTS = {
     0: "선점 기회 검토 대상 (가설 필요)",
     1: "추세 편승 허용 범위",
-    2: "신규 진입 비중 0, 기존 포지션 축소 검토 대상",
+    2: "신규 제안 비중 0, 기존 포지션 축소 검토 대상",
     3: "반대 방향 가설 검토 대상",
 }
 
@@ -189,9 +189,9 @@ def _fundamentals(
         s = panel.series(sid)
         if s.empty or panel.is_stale(sid):
             continue
-        chg, _ = last_valid(panel.changes(sid, rules.lookback_months))
-        if chg is None:
-            continue
+        chg, ts = last_valid(panel.changes(sid, rules.lookback_months))
+        if chg is None or ts != s.index[-1]:
+            continue  # 최신 관측의 변화가 없으면 오래된 변화로 판정하지 않는다
         v = float(np.sign(chg * items[sid] * d))
         votes.append(int(v))
         parts.append(f"{label(sid)} {chg:+.2f}")

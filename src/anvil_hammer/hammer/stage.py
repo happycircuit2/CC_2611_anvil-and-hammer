@@ -161,13 +161,38 @@ def run_hammer(
     # 4. 정책-여건 보조 (§5.4)
     pol = policy.checks(panel, imb, disclosures, ctx.asof)
 
-    # 5. 가설 카드 (§5.5)
+    # 5. 수단 후보 (§5.7) — 가설 평가가 '1배 후보 없음'(최대 보유 단축)을 알아야 하므로 먼저 계산
     lev_weeks = st.hammer.leveraged_max_holding_weeks
-    cards = load_theses(cfg.path(st.paths.theses))
-    evals = [evaluate_card(c, panel, hr.stages, ctx.asof, lev_weeks) for c in cards]
-
-    # 6. 사이징 (§5.6)
     preset = cfg.preset
+    notes += inst.coverage_notes(etp)
+    cands = inst.screen(etp, cfg.instruments, lev_weeks, preset.leveraged_cap)
+    cards = load_theses(cfg.path(st.paths.theses))
+    picks = {
+        c.id: inst.for_thesis(cands, list(c.instrument_candidates) or [c.theme], c.direction)
+        for c in cards
+    }
+
+    # 6. 가설 카드 (§5.5)
+    evals = [
+        evaluate_card(
+            c,
+            panel,
+            hr.stages,
+            ctx.asof,
+            lev_weeks,
+            theme_keys=theme_keys,
+            leveraged_only=bool(picks[c.id]) and all(p.leverage != 1 for p in picks[c.id]),
+        )
+        for c in cards
+    ]
+
+    # 7. 사이징 (§5.6) — 비대칭 분모는 settings.hammer.min_asymmetry_R (§9)
+    divisor = st.hammer.min_asymmetry_R
+    if divisor != hr.sizing.asym_divisor:
+        notes.append(
+            f"비대칭 분모는 settings.hammer.min_asymmetry_R({divisor:g}) 사용 — "
+            f"hammer_rules.sizing.asym_divisor({hr.sizing.asym_divisor:g}) 와 다름"
+        )
     sizing_rows, sizing_summary = size_all(
         [
             SizingInput(
@@ -186,29 +211,28 @@ def run_hammer(
         preset,
         hr.sizing,
         enabled=st.hammer.enabled,
+        asym_divisor=divisor,
     )
     sizing = {s.id: s for s in sizing_rows}
 
-    # 7. 수단 후보 (§5.7)
-    cands = inst.screen(etp, cfg.instruments, lev_weeks, preset.leveraged_cap)
-    picks = {
-        e.card.id: inst.for_thesis(
-            cands, list(e.card.instrument_candidates) or [e.card.theme], e.card.direction
-        )
-        for e in evals
-    }
-
     # 8. 초안 (§5.5 선택, §6.1 헤지)
-    drafts = drafts_for(rows, cards, ctx.asof, theme_keys)
-    hedge = (
-        hedge_draft(panel, ctx.asof, lev_weeks, theme_keys)
-        if reg.label == regime.RISK_OFF
-        else None
+    draft_themes = {
+        k
+        for k in theme_keys
+        if (sig := hr.stages.themes.get(k)) is None or sig.price != k or sig.price_sign == 1
+    }
+    drafts = drafts_for(rows, cards, ctx.asof, draft_themes)
+    hedged = any(
+        c.status != "closed" and c.theme == "kospi_beta" and c.direction == "short" for c in cards
     )
-    if hedge is not None:
-        drafts.append(hedge)
-    if reg.label == regime.RISK_OFF and hedge is None:
-        notes.append("Risk-Off 헤지 가설 초안을 만들지 못함 (KOSPI 결측)")
+    if reg.label == regime.RISK_OFF:
+        hedge = None if hedged else hedge_draft(panel, ctx.asof, lev_weeks, theme_keys)
+        if hedge is not None:
+            drafts.append(hedge)
+        elif hedged:
+            notes.append("Risk-Off: kospi_beta 숏 가설 카드가 이미 있어 헤지 초안은 만들지 않음")
+        else:
+            notes.append("Risk-Off 헤지 가설 초안을 만들지 못함 (KOSPI 결측)")
 
     # 9. 저장
     out = ctx.output_dir
@@ -256,6 +280,7 @@ def _status_frame(evals, sizing, picks) -> pd.DataFrame:
                 "current": e.current,
                 "current_date": e.current_date,
                 "pnl": e.pnl,
+                "pnl_points": e.pnl_points,
                 "R": e.R,
                 "stop_hit": e.stop_hit,
                 "target_hit": e.target_hit,
@@ -289,7 +314,7 @@ def _status_frame(evals, sizing, picks) -> pd.DataFrame:
     cols = [
         "id", "title", "card_status", "direction", "theme", "ref_metric", "ref_source", "created",
         "elapsed_weeks", "max_holding_weeks", "entry_ref", "target", "stop", "current",
-        "current_date", "pnl", "R", "stop_hit", "target_hit", "falsified", "falsification",
+        "current_date", "pnl", "pnl_points", "R", "stop_hit", "target_hit", "falsified", "falsification",
         "stage", "stage_label", "stage_confidence", "conviction", "suggestion", "suggestion_label",
         "reasons", "base", "conv_mult", "asym_mult", "stage_mult", "raw_weight", "risk_cap",
         "per_thesis_cap", "theme_scale", "total_scale", "weight", "binding", "sizing_notes",
@@ -418,6 +443,8 @@ def _summary(
                 "current": e.current,
                 "current_date": e.current_date,
                 "pnl": e.pnl,
+                "pnl_points": e.pnl_points,
+                "ref_sign": e.card.ref_sign,
                 "R": e.R,
                 "falsified": e.falsified,
                 "falsification": [r.to_dict() for r in e.results],

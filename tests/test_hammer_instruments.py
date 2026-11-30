@@ -156,3 +156,20 @@ def test_config_themes_have_no_hardcoded_tickers(theme):
     t = CFG.themes[theme]
     for kw in t.underlying_keywords + t.exclude_keywords:
         assert not kw.strip().isdigit() or len(kw.strip()) != 6
+
+
+def test_missing_or_nan_issuer_column_is_safe():
+    df = sample_etp()
+    df.loc[df["ticker"] == "300001", "issuer"] = float("nan")
+    assert "발행사(—)" in row_of(screen(df), "300001")["warnings"]
+    c = screen(df.drop(columns=["issuer"]))
+    assert row_of(c, "300001")["issuer"] is None
+
+
+def test_coverage_notes_when_underlying_missing():
+    df = sample_etp()
+    df["underlying"] = None
+    notes = inst.coverage_notes(df)
+    assert any("기초지수(underlying)가 없음" in n for n in notes)
+    assert inst.coverage_notes(sample_etp()) == []
+    assert any("ETN 이 없음" in n for n in inst.coverage_notes(df[df["type"] == "ETF"]))

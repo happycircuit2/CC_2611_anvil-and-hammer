@@ -19,7 +19,7 @@ flowchart LR
 
 ## 1. 가설 카드 작성 (`theses/*.yaml`)
 
-필드는 사양서 §5.5 와 같고, P3 에서 `ref_metric` 하나가 추가됐다(선택).
+필드는 사양서 §5.5 와 같고, P3 에서 `ref_metric`·`ref_sign` 이 추가됐다(선택).
 
 | 필드 | 뜻 |
 |---|---|
@@ -27,6 +27,8 @@ flowchart LR
 | `direction` | `long` · `short` (short 은 인버스 수단만 → 최대 보유는 `leveraged_max_holding_weeks` 로 단축) |
 | `theme` | `config/instruments.yaml` 의 테마 키 (수단 후보·단계 판정에 쓰임) |
 | `ref_metric` | `entry_ref`·`target`·`stop` 이 표시된 지표 id. 없으면 `theme` 이 지표 id 일 때 그것, 아니면 첫 `close` 반증 규칙의 지표 |
+| `ref_sign` | 기준 지표가 수단과 같은 방향이면 `1`(기본), 반대면 `-1`. 예: 국고채 10년 **금리**로 표시한 채권 롱(`kr_duration`) 가설은 `-1` 이고 가격 순서는 `target < entry_ref < stop`. 테마 가격 시리즈의 `price_sign` 과 다르면 설정 오류 |
+| `instrument_candidates` | `instruments.yaml` 테마 키 목록 (없는 키는 설정 오류). 비우면 `theme` 사용 |
 | `falsification` | `{metric, rule}` 목록 — 하나라도 충족하면 '철수 검토' |
 | `conviction` | 0~3 (0 이면 비중 0) |
 
@@ -55,6 +57,7 @@ unit   := days | obs   최근 N개 관측 (일별 지표 전용)
 | `z >= 2.5` | 10년 롤링 Z 가 2.5 이상 |
 
 - `<` 는 같으면 거짓, `<=` 는 같으면 참. 자료가 모자라면 결과는 "—"(평가 불가)이고 '충족'으로 보지 않는다.
+- 지표의 **최신 관측**에서 필드 값을 계산할 수 없으면(예: 직전 월 값 결측으로 1개월 변화 없음) 더 오래된 값으로 판정하지 않고 "—".
 - 잘못된 규칙·알 수 없는 지표 id 는 실행을 멈추고(종료 코드 2) 카드 id·규칙 원문·이유·문법을 알려 준다.
 
 ## 3. 판정 정의 요약
@@ -65,8 +68,10 @@ unit   := days | obs   최근 N개 관측 (일별 지표 전용)
 | N개월 변화 | 수준 − (N개월 전, 월말 기준일은 월말로 맞춤) 이하 마지막 값. 10일보다 오래된 값이면 "—" |
 | RiskScore | Σ wᵢ·clip(50 + 25·Zᵢ, 0, 100) / Σ wᵢ (사용 가능 구성요소만). < 40 Risk-On, 40~60 Neutral, > 60 Risk-Off |
 | 단계 | 200일선 추세 · 3개월 변화 Z(급등) · 쏠림 Z 최대값 · 펀더멘털 3개월 변화로 0~3 추정. **확정 신호 아님** |
-| R | s·(target − current) / s·(current − stop), s = +1 long / −1 short |
-| 비중 | min(base × conv × asym × stage, risk_cap, per_thesis_cap) → 같은 테마 합산 상한 → 망치 총량 상한 |
+| R | s·(target − current) / s·(current − stop), s = (long +1 / short −1) × ref_sign |
+| 손익 | `pnl` = s·(current / entry_ref − 1) (기준 지표·entry_ref 가 양수일 때만), `pnl_points` = s·(current − entry_ref) |
+| 비중 | min(base × conv × asym × stage, risk_cap, per_thesis_cap) → 같은 테마 합산 상한 → 망치 총량 상한. asym = clip(R / `min_asymmetry_R`, 0, 1), R < 1 → 0. risk_cap 은 기준 지표가 양수 가격일 때만. 최종 비중은 소수 6자리 내림(합계 ≤ 상한) |
+| 최대 보유 | 숏(인버스) 가설, 또는 통과한 수단 후보가 레버리지·인버스뿐인 가설은 min(카드 값, `leveraged_max_holding_weeks`) |
 | 수단 | 키워드·제외어·배율 일치 → 순자산·거래대금·괴리율 필터 → 총보수↑·거래대금↓·코드 순 |
 
 ## 4. 산출물 형식 (P4 가 읽는 계약)
@@ -77,12 +82,12 @@ CSV 는 UTF-8(BOM 없음), 줄바꿈 `\n`, **결측은 `—`** (`pd.read_csv(pat
 | 파일 | 행 | 주요 열 |
 |---|---|---|
 | `tables/macro_dashboard.csv` | 설정 지표 (블록·지표 순) | `block, id, label, unit, freq, level, level_date, chg_1m, chg_3m, chg_12m, z, z_mean, z_std, z_obs, z_years, imbalance, direction(up/down/flat), arrow(↑↓→—), stale, short_history, status(ok/missing), note` |
-| `tables/hammer_status.csv` | 가설 카드 (id 순) | `id, title, card_status, direction, theme, ref_metric, current, pnl, R, stop_hit, target_hit, falsified, falsification, stage, stage_label, stage_confidence, suggestion(maintain/reduce/exit-review/close), suggestion_label, reasons, base…weight, binding, instruments, notes` |
+| `tables/hammer_status.csv` | 가설 카드 (id 순) | `id, title, card_status, direction, theme, ref_metric, current, pnl, pnl_points, R, stop_hit, target_hit, falsified, falsification, stage, stage_label, stage_confidence, suggestion(maintain/reduce/exit-review/close), suggestion_label, reasons, base…weight, binding, instruments, notes` |
 | `tables/instrument_candidates.csv` | 테마·배율·순위 순 | `theme, leverage, rank(통과만), eligible, preset_allowed, ticker, name, type, underlying, aum, avg_value_20d, tracking_gap, tracking_gap_limit, issuer, maturity, max_holding_weeks, fail_reasons, warnings` |
 | `tables/theme_stages.csv` | 테마 (이름순) | `theme, stage, label, hint, confidence, trend_gap_pct, surge_z, crowding_z, fundamental_score, evidence, missing` |
 | `tables/regime_components.csv` | 구성요소 (이름순) | `component, weight, available, stress_z, score, as_of, note` |
 | `tables/policy_checks.csv` | 질문 × 보조 수치 | `key, question, metric, label, value, unit, as_of, aux_flag, aux_rule, user_judgment(빈칸)` |
-| `hammer/review_log.yaml` | 카드 id → 항목 | `date, status, card_status, ref_metric, current, pnl, R, falsified, triggered, stage, weight` |
+| `hammer/review_log.yaml` | 카드 id → 항목 | `date, status, card_status, ref_metric, current, pnl, pnl_points, R, falsified, triggered, stage, weight` |
 | `hammer/drafts/*.yaml` | 자동 초안 카드 | `ThesisCard` 형식 그대로 (`status: draft`, `conviction: 0`) |
 
 `ctx.artifacts["hammer"]` (→ `snapshot.json` 의 `artifacts.hammer`, 키 정렬·NaN 없음):
@@ -108,3 +113,5 @@ CSV 는 UTF-8(BOM 없음), 줄바꿈 `\n`, **결측은 `—`** (`pd.read_csv(pat
 - 금·미국 지수·반도체 가격 시리즈는 수집하지 않아 해당 테마 단계는 "—" (지표를 추가하고 `stages.themes` 에 `price` 를 지정하면 된다).
 - KRX Open API 는 총보수·ETN 만기를 주지 않는다 → 정렬은 사실상 거래대금 순, 만기 "—".
 - 상품명 배율 추정(P1)은 3배 상품을 ±2 로 표시한다 → 후보 표 경고에 "3배" 를 표시.
+- ETP 대체 원천(네이버)은 기초지수·ETN 이 없다 → 'KODEX 200'·'KODEX 인버스' 처럼 이름에 키워드가 없는 상품은 빠지며, 이때 요약 `notes` 에 그 사실을 남긴다.
+- 파생 지표는 피연산자 하나가 '오래된 값' 기준을 넘으면 그 시점에서 끝난다 → 대시보드에 오래된 값으로 표시.
