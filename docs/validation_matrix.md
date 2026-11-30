@@ -60,7 +60,8 @@
 | 국면 재계산 = 보고서 경로, 이후 수익률·낙폭 | `tests/test_backtest_regime.py::test_labels_equal_assess_on_truncated_data`, `tests/test_backtest_regime.py::test_forward_path_hand_calculation`, `tests/test_backtest_regime.py::test_summary_matches_monthly_rows` |
 | 지표 이력 부족 표시 | `tests/test_backtest_regime.py::test_short_vkospi_history_is_flagged_and_excluded`, `tests/test_backtest_regime.py::test_long_vkospi_history_is_not_flagged` |
 | 산출물 계약·결정성·부록 B | `tests/test_backtest_outputs.py::test_cli_backtest_writes_contract_files`, `tests/test_backtest_outputs.py::test_cli_backtest_is_byte_deterministic`, `tests/test_backtest_anvil.py::test_backtest_is_deterministic`, `tests/test_backtest_regime.py::test_regime_backtest_is_deterministic`, `tests/test_backtest_outputs.py::test_report_appendix_b_included_when_outputs_exist`, `tests/test_backtest_outputs.py::test_report_appendix_b_omitted_for_future_data_and_when_absent` |
-| 실제 수집 계획 (네트워크 없이) | `tests/test_backtest_outputs.py::test_prepare_history_call_plan_with_fake_sources`, `tests/test_backtest_outputs.py::test_prepare_dates_and_yearly_fundamentals_plan` |
+| 실제 수집 계획 (네트워크 없이) | `tests/test_backtest_outputs.py::test_prepare_history_call_plan_with_fake_sources`, `tests/test_backtest_outputs.py::test_prepare_dates_and_yearly_fundamentals_plan`, `tests/test_backtest_outputs.py::test_prepare_dates_include_exit_months_for_non_annual_horizon` |
+| 캐시 합집합 경계 (/code-review 반영) | `tests/test_backtest_outputs.py::test_listing_snapshot_cached_on_weekend_month_end_aligns_to_trading_day`, `tests/test_backtest_outputs.py::test_anchor_only_dates_are_not_rebalance_dates`, `tests/test_backtest_outputs.py::test_cohort_with_sparse_price_window_is_skipped`, `tests/test_backtest_outputs.py::test_missing_on_last_data_date_is_not_assumed_delisted` |
 
 ## §10.4 수용 기준 (MVP 완료 조건)
 

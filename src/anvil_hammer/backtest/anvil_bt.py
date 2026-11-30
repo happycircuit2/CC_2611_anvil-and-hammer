@@ -44,6 +44,8 @@ log = logging.getLogger(__name__)
 
 BASELINE = "baseline"
 ENTRY_STALE_DAYS = 10
+#: 최근 거래일 창(기본 20거래일 ≈ 4주)이 이보다 길게 퍼져 있으면 그 기준일 시세가 불완전한 것으로 본다
+MAX_WINDOW_SPAN_DAYS = 45
 GATE_LABELS = {
     gates_mod.STATUS_PASS: "관문 통과",
     gates_mod.STATUS_FAIL: "관문 탈락",
@@ -270,7 +272,12 @@ def forward_returns(
     )
     last = path.groupby("ticker", sort=True).tail(1).set_index("ticker")
     later = set(sub.loc[sub["date"] > te, "ticker"])
+    #: 청산일 뒤 자료가 아예 없으면(데이터 끝) 단면에 없다는 것만으로 폐지를 판단할 수 없다 → 폐지 표가 확인할 때만
+    no_future = px["date"].max() <= te
     dl = b.delistings
+    confirmed: set[str] = set()
+    if dl is not None:
+        confirmed = set(dl.loc[(dl["date"] > tt) & (dl["date"] <= te), "ticker"])
     rows = []
     for tk in sorted(tickers):
         e = entry.loc[tk] if tk in entry.index else None
@@ -281,8 +288,9 @@ def forward_returns(
             continue
         x = last.loc[tk] if tk in last.index else None
         at_exit = x is not None and x["date"] == te
-        delisted = not at_exit and tk not in later
-        stale = not at_exit and tk in later
+        gone = not at_exit and tk not in later
+        delisted = gone and (not no_future or tk in confirmed)
+        stale = not at_exit and not delisted
         ref = x if x is not None else e
         gross = float(ref[col]) / float(e[col]) - 1.0 if not pd.isna(ref[col]) else float("nan")
         reason, adj = "", 0.0
@@ -382,6 +390,10 @@ def run_cohort(
     res = screen(data, t, config, reviews={})
     full = res.full
     snap_t = data["prices"][~data["prices"]["is_anchor"].astype(bool)]
+    span = (pd.Timestamp(t) - snap_t["date"].min()).days if len(snap_t) else 0
+    if span > MAX_WINDOW_SPAN_DAYS:
+        cov.update(status="skipped", note=f"시세 창 불완전 — 최근 거래일 창이 {span}일에 걸침")
+        return pd.DataFrame(columns=OBS_COLUMNS), cov
     priced = sorted(
         set(snap_t["ticker"].astype(str))
     )  # t 창 안에 시세가 있던 모든 종목 (폐지 예정 포함)
@@ -632,7 +644,7 @@ def run_anvil_backtest(
         empty.info = {"notes": ["시세 또는 재무 이력 없음 — 모루 백테스트 생략"]}
         return empty
     cal = b.price_dates
-    dates = rebalance_dates(cal, a.rebalance_months, bt.start, bt.end)
+    dates = rebalance_dates(b.rebalance_calendar, a.rebalance_months, bt.start, bt.end)
     obs_parts: list[pd.DataFrame] = []
     cov_rows: list[dict[str, Any]] = []
     incomplete: list[str] = []

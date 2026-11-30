@@ -203,7 +203,6 @@ def test_prepare_history_call_plan_with_fake_sources(project, monkeypatch):
         date(2022, 5, 31),
         date(2022, 8, 31),
         date(2022, 11, 30),
-        date(2023, 3, 31),
         date(2023, 5, 31),
         date(2023, 8, 31),
         date(2023, 11, 30),
@@ -280,3 +279,86 @@ def test_report_appendix_b_omitted_for_future_data_and_when_absent(report_with_v
     mpath.unlink()
     ctx, res = run_all(report_with_validation)
     assert res.ok and "부록B" not in pdf_text(ctx.output_dir / "report.pdf")
+
+
+# --------------------------------------------------------------------------- /code-review 반영 회귀 테스트
+def test_prepare_dates_include_exit_months_for_non_annual_horizon():
+    bt = load_backtest_config(".")
+    bt6 = bt.model_copy(update={"anvil": bt.anvil.model_copy(update={"horizon_months": 6})})
+    got = prepare_dates(bt6, date(2021, 1, 1), date(2021, 12, 31))
+    months = sorted({(d.year, d.month) for d in got})
+    # 기준일 3·5·8·11월 + 청산 9·11월(2021), 2·5월(2022)
+    assert months == [(2021, 3), (2021, 5), (2021, 8), (2021, 9), (2021, 11), (2022, 2), (2022, 5)]
+
+
+def test_listing_snapshot_cached_on_weekend_month_end_aligns_to_trading_day(project):
+    """캐시 날짜가 토요일 달 말일(2022-04-30)이면 그 이하 마지막 거래일(04-29) 스냅샷으로 본다."""
+    from anvil_hammer.backtest.history import listings_asof
+
+    write_cache_union(project)
+    cache = ParquetCache(project / "data" / "cache")
+    px = BD.prices()
+    window = px[(px["date"] > "2022-04-01") & (px["date"] <= "2022-04-29")]
+    cache.put(
+        "prices",
+        date(2022, 4, 30),
+        window.assign(is_anchor=False, anchor_years=pd.array([pd.NA] * len(window), dtype="Int64")),
+    )
+    lst = BD.listings()
+    first = lst[lst["snapshot_date"] == "2022-05-31"].drop(columns=["snapshot_date"])
+    cache.put("listings", date(2022, 4, 30), first)
+    b = load_history(load_config(project), "data/history")
+    assert pd.Timestamp("2022-04-29") in set(b.listings["snapshot_date"])
+    _, when = listings_asof(b.listings, date(2022, 4, 29))
+    assert when == date(2022, 4, 29)
+
+
+def test_anchor_only_dates_are_not_rebalance_dates(project):
+    """캐시 합집합에서 기준점(asof−k년)만 있는 날짜는 기준일이 되지 않는다."""
+    cache = ParquetCache(project / "data" / "cache")
+    px = BD.prices()
+    window = px[(px["date"] > "2022-05-01") & (px["date"] <= "2022-05-31")]
+    anchor = px[px["date"] == "2019-05-31"]
+    part = pd.concat(
+        [window.assign(is_anchor=False), anchor.assign(is_anchor=True)], ignore_index=True
+    )
+    part["anchor_years"] = pd.array([3 if a else pd.NA for a in part["is_anchor"]], dtype="Int64")
+    cache.put("prices", date(2022, 5, 31), part)
+    b = load_history(load_config(project), "data/history")
+    assert pd.Timestamp("2019-05-31") in b.price_dates
+    assert pd.Timestamp("2019-05-31") not in b.rebalance_calendar
+    assert b.rebalance_calendar.max() == pd.Timestamp("2022-05-31")
+
+
+def test_cohort_with_sparse_price_window_is_skipped(project):
+    from anvil_hammer.backtest import anvil_bt
+
+    cfg = load_config(project)
+    b = BD.bundle()
+    d = b.prices["date"]
+    b.prices = b.prices[(d <= "2022-04-01") | (d >= "2022-05-31")].reset_index(drop=True)
+    obs, cov = anvil_bt.run_cohort(b, BD.T1, BD.X1, cfg, BD.bt_config())
+    assert obs.empty and cov["status"] == "skipped" and "시세 창 불완전" in cov["note"]
+
+
+def test_missing_on_last_data_date_is_not_assumed_delisted(project):
+    """청산일이 데이터 마지막 날이면 그날 시세가 없다는 것만으로 폐지(−30%)로 보지 않는다."""
+    from anvil_hammer.backtest import anvil_bt
+
+    cfg = load_config(project)
+    b = BD.bundle()
+    tk = BD.TICKERS[6]
+    px = b.prices[b.prices["date"] <= pd.Timestamp(BD.X1)]
+    drop = (px["ticker"] == tk) & (px["date"] == pd.Timestamp(BD.X1))
+    b.prices = px[~drop].reset_index(drop=True)
+    obs, _ = anvil_bt.run_cohort(b, BD.T1, BD.X1, cfg, BD.bt_config())
+    row = obs.set_index("ticker").loc[tk]
+    assert not bool(row["delisted"]) and bool(row["exit_stale"])
+    assert row["gross_ret"] == pytest.approx(BD.A[6])
+    # 폐지 표가 확인하면 폐지로 본다
+    b.delistings = pd.DataFrame(
+        {"ticker": [tk], "date": [pd.Timestamp("2023-05-31")], "reason": ["감사의견 거절"]}
+    )
+    obs, _ = anvil_bt.run_cohort(b, BD.T1, BD.X1, cfg, BD.bt_config())
+    row = obs.set_index("ticker").loc[tk]
+    assert bool(row["delisted"]) and row["delist_adj"] == -0.30

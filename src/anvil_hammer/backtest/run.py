@@ -143,13 +143,16 @@ def run_backtest(
 
 # --------------------------------------------------------------------------- 실제 데이터 준비
 def prepare_dates(bt: BacktestConfig, start: date, end: date) -> list[date]:
-    """리밸런싱 월 말일(달력일) 목록 — 청산일(+horizon)까지 포함. 실제 거래일은 어댑터가 직전 거래일로 맞춘다."""
-    last = (
-        pd.Timestamp(end) + pd.DateOffset(months=bt.anvil.horizon_months)
-    ) + pd.offsets.MonthEnd(0)
-    months = set(bt.anvil.rebalance_months)
-    rng = pd.date_range(pd.Timestamp(start), last, freq="ME")
-    return [d.date() for d in rng if d.month in months]
+    """리밸런싱 월 말일(달력일) + 각 기준일의 청산 월 말일(+horizon — 12의 배수가 아니어도).
+
+    실제 거래일은 어댑터가 asof 이하 마지막 거래일로 맞춘다.
+    """
+    h = bt.anvil.horizon_months
+    end_m = pd.Timestamp(end) + pd.offsets.MonthEnd(0)
+    rng = pd.date_range(pd.Timestamp(start), end_m, freq="ME")
+    rebal = [d for d in rng if d.month in set(bt.anvil.rebalance_months)]
+    exits = [(d + pd.DateOffset(months=h)) + pd.offsets.MonthEnd(0) for d in rebal]
+    return sorted({d.date() for d in [*rebal, *exits]})
 
 
 def fundamentals_dates(bt: BacktestConfig, end: date, today: date) -> list[date]:

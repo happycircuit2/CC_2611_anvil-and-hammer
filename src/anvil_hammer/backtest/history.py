@@ -54,6 +54,8 @@ class HistoryBundle:
     disclosures: pd.DataFrame | None = None
     macro: pd.DataFrame | None = None
     delistings: pd.DataFrame | None = None  # ticker, date, reason (선택, 수동 CSV)
+    #: 기준점(asof−k년)이 아니라 최근 거래일 창에서 온 날짜 — 캐시 합집합일 때만 (None = 모든 날짜가 창)
+    window_dates: pd.DatetimeIndex | None = None
     sources: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -61,6 +63,11 @@ class HistoryBundle:
         if self.prices is None or self.prices.empty:
             return pd.DatetimeIndex([])
         return pd.DatetimeIndex(sorted(self.prices["date"].unique()))
+
+    @property
+    def rebalance_calendar(self) -> pd.DatetimeIndex:
+        """리밸런싱 기준일 후보 — 기준점 날짜만 있는 날(시세 창이 없는 날)은 뺀다."""
+        return self.window_dates if self.window_dates is not None else self.price_dates
 
     @property
     def data_end(self) -> date | None:
@@ -132,11 +139,33 @@ def load_history(config: AppConfig, history_dir: str) -> HistoryBundle:
         if df is None or df.empty:
             b.sources.setdefault(name, "없음")
             continue
+        if name == "prices" and "is_anchor" in df.columns:
+            win = df.loc[~df["is_anchor"].fillna(False).astype(bool), "date"]
+            b.window_dates = pd.DatetimeIndex(sorted(pd.to_datetime(win).dt.normalize().unique()))
         df = normalize_prices(df) if name == "prices" else _dedupe(name, df)
         setattr(b, name, df)
+    if b.listings is not None and b.window_dates is not None:
+        b.listings = align_snapshots(b.listings, b.window_dates)
     b.delistings = load_delistings(config.path(config.settings.paths.manual) / "delistings.csv")
     b.sources["delistings"] = "manual/delistings.csv" if b.delistings is not None else "없음"
     return b
+
+
+def align_snapshots(
+    listings: pd.DataFrame, calendar: pd.DatetimeIndex, tol_days: int = 10
+) -> pd.DataFrame:
+    """캐시 파일 날짜(요청 asof, 예: 주말인 달 말일)를 그 이하 마지막 거래일로 옮긴다.
+
+    어댑터는 asof 이하 마지막 거래일 자료를 주므로 내용은 그 거래일 기준이다. 옮기지 않으면 같은 달 마지막
+    거래일 기준일(t < 달 말일)에서 그 달 스냅샷이 '미래'로 보여 한 분기 전 스냅샷이 쓰인다.
+    """
+    snap = pd.to_datetime(listings["snapshot_date"])
+    pos = calendar.searchsorted(snap, side="right") - 1
+    out = []
+    for d, i in zip(snap, pos, strict=True):
+        cand = calendar[i] if i >= 0 else None
+        out.append(cand if cand is not None and (d - cand).days <= tol_days else d)
+    return listings.assign(snapshot_date=pd.DatetimeIndex(out))
 
 
 def load_delistings(path: Path) -> pd.DataFrame | None:
