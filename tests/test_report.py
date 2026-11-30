@@ -228,3 +228,61 @@ def test_project_font_dir_is_preferred(tmp_path):
     shutil.copy(src, tmp_path / "K.ttf" if src.lower().endswith(".ttf") else tmp_path / "K.otf")
     choice = fonts.resolve("무관", str(tmp_path))
     assert choice.bundled and choice.path.startswith(str(tmp_path))
+
+
+def test_last_resort_font_is_never_chosen():
+    """matplotlib 번들 LastResort 는 모든 코드포인트를 블록 대표 글리프로 채워 한글 검사를 속인다 — 선택되면 안 된다."""
+    from pathlib import Path
+
+    import matplotlib
+    from matplotlib import font_manager
+
+    from anvil_hammer.report import fonts
+
+    last = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "LastResortHE-Regular.ttf"
+    if not last.is_file():
+        pytest.skip("LastResort 폰트가 없음")
+    assert not fonts.has_hangul(str(last))  # 프로브 글자가 같은 글리프를 공유
+    font_manager.fontManager.addfont(str(last))  # 설치돼 있는 상황을 재현
+    fonts.resolve.cache_clear()
+    try:
+        choice = fonts.resolve(None, None)
+        assert "last" not in choice.family.lower() and "LastResort" not in choice.path
+        assert fonts.has_hangul(choice.path)
+    finally:
+        fonts.resolve.cache_clear()
+
+
+def test_ttc_collections_are_valid_candidates():
+    from anvil_hammer.report import fonts
+
+    choice = fonts.resolve()
+    if not choice.path.lower().endswith(".ttc"):
+        pytest.skip("선택된 폰트가 .ttc 가 아님")
+    assert fonts.has_hangul(choice.path)
+
+
+def test_wenquanyi_only_environment_picks_real_korean_font(monkeypatch):
+    """Noto CJK 가 없고 LastResort·Unifont·WenQuanYi 만 있는 환경(부모 컨테이너)을 재현한다."""
+    from pathlib import Path
+
+    import matplotlib
+    from matplotlib import font_manager
+
+    from anvil_hammer.report import fonts
+
+    entries = font_manager.fontManager.ttflist
+    wqy = [f for f in entries if f.name == "WenQuanYi Zen Hei"]
+    if not wqy:
+        pytest.skip("WenQuanYi Zen Hei 미설치")
+    last = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "LastResortHE-Regular.ttf"
+    fake = [f for f in entries if "Noto" not in f.name and "CJK" not in f.name]
+    monkeypatch.setattr(font_manager.fontManager, "ttflist", fake)
+    if last.is_file():
+        font_manager.fontManager.addfont(str(last))
+    fonts.resolve.cache_clear()
+    try:
+        choice = fonts.resolve(None, None)
+        assert choice.family == "WenQuanYi Zen Hei" and choice.path.endswith(".ttc")
+    finally:
+        fonts.resolve.cache_clear()

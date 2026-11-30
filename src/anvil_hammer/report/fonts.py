@@ -17,8 +17,14 @@ from matplotlib.ft2font import FT2Font
 
 from anvil_hammer.errors import AnvilHammerError
 
-PREFERRED = ["Noto Sans KR", "Noto Sans CJK KR", "Pretendard", "NanumGothic", "Malgun Gothic"]
-HANGUL_PROBE = "모루와망치한글"
+PREFERRED = [
+    "Noto Sans KR", "Noto Sans CJK KR", "Pretendard", "NanumGothic", "Malgun Gothic",
+    "Source Han Sans KR", "WenQuanYi Zen Hei",
+]  # fmt: skip
+#: 서로 다른 글리프 6개를 가진 폰트만 한글 폰트로 본다 (블록 대표 글리프 하나를 전부에 매핑하는 폰트 배제)
+HANGUL_PROBE = "가한글모루망"
+#: 모든 코드포인트를 '블록 대표 글리프'로 채우는 대체용 폰트 (matplotlib 이 번들) — 실제 글자가 아니다
+NOT_REAL_FONTS = ("last resort",)
 INSTALL_HINT = (
     "한글 폰트가 필요합니다 — Debian/Ubuntu: apt-get install -y fonts-noto-cjk "
     "(또는 templates/fonts/ 에 NotoSansKR .ttf/.otf 를 둡니다)"
@@ -39,7 +45,8 @@ class FontChoice:
 def has_hangul(path: str) -> bool:
     try:
         font = FT2Font(path)
-        return all(font.get_char_index(ord(ch)) != 0 for ch in HANGUL_PROBE)
+        ids = {font.get_char_index(ord(ch)) for ch in HANGUL_PROBE}
+        return 0 not in ids and len(ids) == len(HANGUL_PROBE)
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -54,7 +61,12 @@ def resolve(preferred: str | None = None, extra_dir: str | None = None) -> FontC
                     font_manager.FontProperties(fname=str(p)).get_name(), str(p), True
                 )
     by_name: dict[str, str] = {}
-    for f in sorted(font_manager.fontManager.ttflist, key=lambda f: (f.name, f.fname)):
+    for f in sorted(
+        font_manager.fontManager.ttflist,
+        key=lambda f: (f.name, f.weight != 400, f.style != "normal", f.fname),
+    ):
+        if any(bad in f.name.lower() for bad in NOT_REAL_FONTS):
+            continue
         by_name.setdefault(f.name, f.fname)
     for name in ([preferred] if preferred else []) + PREFERRED:
         path = by_name.get(name)
