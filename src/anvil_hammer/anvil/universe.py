@@ -142,51 +142,49 @@ def price_snapshot(prices: pd.DataFrame, asof: date, lookback: int = 20) -> pd.D
 
 
 def anchor_snapshot(prices: pd.DataFrame, asof: date, max_years: int) -> pd.DataFrame:
-    """종목별 asof−k년 기준점(prices.is_anchor)의 시총·주식수 (M1·M2 입력).
+    """종목별 asof−k년 기준점의 시총·주식수 (M1·M2 입력). 종목마다 행이 있는 가장 긴 k(≤ max_years).
 
-    k = max_years 부터 1 까지 내려가며 날짜가 ±45일 안에 맞는 기준점을 찾고, **종목마다** 행이 있는 가장
-    긴 k 를 쓴다 (N년 전에는 상장 전이었던 종목도 더 짧은 기간으로 계산).
+    기준점은 P1 이 붙인 `anchor_years`(= k) 열로 찾는다 — 기준점이 최근 조회 창 안에 들면 그 행은
+    `is_anchor=False` 로 남고 표시만 붙는다. `anchor_years` 가 없는 예전 캐시는 `is_anchor` 행의 날짜가
+    asof−k년 ±45일에 맞는지로 k 를 정한다. N년 전에는 상장 전이었던 종목도 더 짧은 기간으로 계산된다.
     반환 열: ticker, anchor_date, anchor_years, anchor_mktcap, anchor_shares
     """
     cols = ["ticker", "anchor_date", "anchor_years", "anchor_mktcap", "anchor_shares"]
-    if "is_anchor" not in prices:
-        return pd.DataFrame(columns=cols)
-    px = prices[prices["is_anchor"].fillna(False).astype(bool)].copy()
-    if px.empty:
-        return pd.DataFrame(columns=cols)
+    px = prices.copy()
     px["date"] = pd.to_datetime(px["date"])
-    px = px[px["mktcap"].notna() | px["shares"].notna()]
-    dates = sorted(px["date"].unique())
-    parts = []
-    seen: set[str] = set()
-    for k in range(max_years, 0, -1):
-        target = pd.Timestamp(asof) - pd.DateOffset(years=k)
-        gaps = [abs((pd.Timestamp(d) - target).days) for d in dates]
-        if not gaps:
-            break
-        best = int(np.argmin(gaps))
-        if gaps[best] > 45:
-            continue
-        day = px[(px["date"] == dates[best]) & ~px["ticker"].isin(seen)]
-        day = day.sort_values("ticker", kind="mergesort").drop_duplicates("ticker")
-        if day.empty:
-            continue
-        seen.update(day["ticker"])
-        parts.append(
-            pd.DataFrame(
-                {
-                    "ticker": day["ticker"].to_numpy(),
-                    "anchor_date": day["date"].to_numpy(),
-                    "anchor_years": k,
-                    "anchor_mktcap": day["mktcap"].astype("float64").to_numpy(),
-                    "anchor_shares": day["shares"].astype("float64").to_numpy(),
-                }
-            )
-        )
-    if not parts:
+    px = px[(px["date"] <= pd.Timestamp(asof)) & (px["mktcap"].notna() | px["shares"].notna())]
+    if "anchor_years" in px and px["anchor_years"].notna().any():
+        cand = px[px["anchor_years"].notna()].assign(k=px["anchor_years"].astype("float64"))
+    elif "is_anchor" in px:
+        cand = px[px["is_anchor"].fillna(False).astype(bool)].copy()
+        dates = sorted(cand["date"].unique())
+        k_of: dict[pd.Timestamp, int] = {}
+        for k in range(max_years, 0, -1):
+            target = pd.Timestamp(asof) - pd.DateOffset(years=k)
+            near = [d for d in dates if abs((pd.Timestamp(d) - target).days) <= 45]
+            if near:
+                best = min(near, key=lambda d: abs((pd.Timestamp(d) - target).days))
+                k_of.setdefault(pd.Timestamp(best), k)
+        cand["k"] = cand["date"].map(k_of)
+    else:
         return pd.DataFrame(columns=cols)
-    out = pd.concat(parts, ignore_index=True)
-    return out.sort_values("ticker", kind="mergesort").reset_index(drop=True)
+    cand = cand[cand["k"].notna() & (cand["k"] >= 1) & (cand["k"] <= max_years)]
+    if cand.empty:
+        return pd.DataFrame(columns=cols)
+    cand = cand.sort_values(
+        ["ticker", "k", "date"], ascending=[True, False, True], kind="mergesort"
+    )
+    best = cand.drop_duplicates("ticker", keep="first")
+    out = pd.DataFrame(
+        {
+            "ticker": best["ticker"].to_numpy(),
+            "anchor_date": best["date"].to_numpy(),
+            "anchor_years": best["k"].astype("int64").to_numpy(),
+            "anchor_mktcap": best["mktcap"].astype("float64").to_numpy(),
+            "anchor_shares": best["shares"].astype("float64").to_numpy(),
+        }
+    )
+    return out.reset_index(drop=True)
 
 
 def classify_track(

@@ -61,3 +61,24 @@ def test_anchor_per_ticker_uses_longest_available():
     a = anchor_snapshot(px, date(2026, 11, 30), 5).set_index("ticker")
     assert a.loc["000010", "anchor_years"] == 5 and a.loc["000010", "anchor_mktcap"] == 100.0
     assert a.loc["000020", "anchor_years"] == 3 and a.loc["000020", "anchor_mktcap"] == 50.0
+
+
+def test_anchor_uses_p1_anchor_years_tag_inside_window():
+    """P1 은 최근 조회 창 안의 기준점을 is_anchor=False 행에 anchor_years 로만 표시한다."""
+    px = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2021-11-30", "2025-11-28", "2026-11-30"]),
+            "ticker": ["000010", "000010", "000010"],
+            "close": 1.0,
+            "volume": 1.0,
+            "value": 1.0,
+            "mktcap": [100.0, 150.0, 200.0],
+            "shares": [10.0, 10.0, 10.0],
+            "is_anchor": [True, False, False],
+            "anchor_years": pd.array([5, 1, None], dtype="Int64"),
+        }
+    )
+    a = anchor_snapshot(px, date(2026, 11, 30), 5)
+    assert a["anchor_years"].tolist() == [5] and a["anchor_mktcap"].tolist() == [100.0]
+    a = anchor_snapshot(px[px["date"] > "2022-01-01"], date(2026, 11, 30), 5)
+    assert a["anchor_years"].tolist() == [1] and a["anchor_mktcap"].tolist() == [150.0]

@@ -333,3 +333,33 @@ def test_listings_use_last_trading_day_for_base_info(tmp_path, session, keyed):
     krx.KrxOpenApiListings(env).fetch(date(2026, 11, 29))  # 일요일
     days = {c["params"]["basDd"] for c in session.calls if "isu_base_info" in c["url"]}
     assert days == {"20261127"}
+
+
+def test_vkospi_failure_keeps_kospi_series(tmp_path, keyed):
+    """파생상품지수 서비스가 미승인(401)이어도 KOSPI·200일선 시리즈는 유지한다 (실제 응답: Unauthorized API Call)."""
+
+    def handler(url, params, headers):
+        if url.endswith("drvprod_dd_trd"):
+            return FakeResponse(401, b'{"respMsg":"Unauthorized API Call","respCode":"401"}')
+        return krx_handler(url, params, headers)
+
+    env = make_env(tmp_path, FakeSession([("data-dbg", handler)]))
+    df = krx.KrxOpenApiIndexMacro(env).fetch(ASOF, series=["kospi", "vkospi"])
+    assert set(df["series_id"]) == {"kospi"}
+    assert any("vkospi" in n and "Unauthorized API Call" in n for n in df.attrs["notes"])
+
+
+def test_anchor_inside_lookback_window_is_not_duplicated(tmp_path, session, keyed):
+    """기준점(1년 전)이 최근 조회 창 안에 들면 행을 다시 붙이지 않는다 (기본키 중복 → SchemaError 방지)."""
+    from anvil_hammer.config import FetchConfig
+
+    env = make_env(
+        tmp_path, session, fetch=FetchConfig(price_lookback_days=3, price_anchor_years=1)
+    )
+    df = krx.KrxOpenApiPrices(env).fetch(date(2026, 11, 28))  # 1년 전 = 2025-11-28 은 창 밖
+    assert df.loc[df["anchor_years"] == 1, "date"].unique().tolist() == [pd.Timestamp("2025-11-28")]
+    df2 = krx.KrxOpenApiPrices(env).fetch(date(2026, 11, 28), lookback=600)  # 창이 기준점을 포함
+    assert not df2.duplicated(["date", "ticker"]).any()
+    anchor_rows = df2[df2["anchor_years"] == 1]
+    assert set(anchor_rows["date"]) == {pd.Timestamp("2025-11-28")}
+    assert not anchor_rows["is_anchor"].any()  # 창 안의 행으로 남는다

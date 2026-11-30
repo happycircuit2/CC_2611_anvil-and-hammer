@@ -67,7 +67,15 @@ KRX_ETF_SERIES = ("leveraged_etf_value_share",)
 KRX_FLOW_SERIES = ("foreign_net_buy_20d", "retail_net_buy_concentration")
 KRX_VALUATION_SERIES = ("kospi_pbr", "kospi_per")
 
-PRICE_COLUMNS = [*PRICES.column_names, "name", "market", "dept", "open", "is_anchor"]
+PRICE_COLUMNS = [
+    *PRICES.column_names,
+    "name",
+    "market",
+    "dept",
+    "open",
+    "is_anchor",
+    "anchor_years",
+]
 
 
 # --------------------------------------------------------------------------- 공통 판별
@@ -194,6 +202,18 @@ def _shape_error(source: str, exc: Exception) -> DataSourceError:
     return DataSourceError(source, f"응답 형식 변경 의심: {type(exc).__name__}: {exc}")
 
 
+def _finish_prices(frames: list[pd.DataFrame], anchors: dict[date, int]) -> pd.DataFrame:
+    """시세 프레임을 합치고 기준점 표시를 단다.
+
+    `anchor_years` = k 는 그 날짜가 asof−k년 기준점이라는 뜻이다. 기준점이 최근 조회 창 안에 들면
+    행을 다시 붙이지 않고(기본키 중복 방지) 창 안의 행에 표시만 한다 — 그 행은 `is_anchor=False` 로 남는다.
+    """
+    df = pd.concat(frames, ignore_index=True)
+    k_by_date = {pd.Timestamp(d): k for d, k in anchors.items()}
+    df["anchor_years"] = pd.array(df["date"].map(k_by_date), dtype="Int64")
+    return sort_frame(df, ["date", "ticker"])
+
+
 def _price_frame(rows: list[dict[str, Any]], d: date, anchor: bool, market: str) -> pd.DataFrame:
     raw = pd.DataFrame(rows)
     return pd.DataFrame(
@@ -244,6 +264,8 @@ class KrxOpenApiPrices(DataSource):
         notes: list[str] = []
         if days[0][0] != asof:
             notes.append(f"기준일 {asof} 자료 없음 → 직전 거래일 {days[0][0]} 사용")
+        window = {d for d, _ in days}
+        anchors: dict[date, int] = {}
         for k in range(1, cfg.price_anchor_years + 1):
             target = years_before(asof, k)
             try:
@@ -252,6 +274,9 @@ class KrxOpenApiPrices(DataSource):
                     notes.append(f"{k}년 전 기준점 자료 없음")
                     continue
                 d, rows = hit[0]
+                anchors.setdefault(d, k)
+                if d in window:
+                    continue  # 최근 조회 창 안 → 이미 받은 행을 기준점으로 쓴다
                 frames.append(_price_frame(rows, d, True, "KOSPI"))
                 frames.append(
                     _price_frame(self.api.rows(DAILY["KOSDAQ"], d, asof), d, True, "KOSDAQ")
@@ -260,7 +285,7 @@ class KrxOpenApiPrices(DataSource):
                 notes.append(f"{k}년 전 기준점 실패: {exc.reason}")
             except (KeyError, TypeError, ValueError) as exc:
                 notes.append(f"{k}년 전 기준점 형식 오류: {exc}")
-        df = sort_frame(pd.concat(frames, ignore_index=True), ["date", "ticker"])
+        df = _finish_prices(frames, anchors)
         for n in notes:
             add_note(df, n)
         return df
@@ -422,13 +447,20 @@ class KrxOpenApiIndexMacro(DataSource):
         n = self.env.fetch.krx_index_lookback_days
         kospi: dict[date, float] = {}
         vk: dict[date, float] = {}
+        vk_error = ""
         try:
             for d, rows in self.api.trading_days(KOSPI_IDX, asof, n, asof):
                 for r in rows:
                     if str(r["IDX_NM"]).strip() == "코스피":
                         kospi[d] = float(to_number(pd.Series([r["CLSPRC_IDX"]])).iloc[0])
-                if "vkospi" in wanted:
-                    for r in self.api.rows(DRV_IDX, d, asof):
+                if "vkospi" in wanted and not vk_error:
+                    # 파생상품지수는 별도 서비스 이용신청이 필요하다. 실패해도 KOSPI 시리즈는 살린다.
+                    try:
+                        drv = self.api.rows(DRV_IDX, d, asof)
+                    except DataSourceError as exc:
+                        vk_error = exc.reason
+                        continue
+                    for r in drv:
                         nm = str(r["IDX_NM"]).replace(" ", "")
                         if "변동성지수" in nm and "200" in nm:
                             vk[d] = float(to_number(pd.Series([r["CLSPRC_IDX"]])).iloc[0])
@@ -447,7 +479,10 @@ class KrxOpenApiIndexMacro(DataSource):
             s = pd.Series(vk).sort_index()
             s.index = pd.to_datetime(s.index)
             parts.append(mu.series_frame(s, "vkospi", self.name, "pt", asof))
-        return mu.frame(r for p in parts for r in p.itertuples(index=False, name=None))
+        df = mu.frame(r for p in parts for r in p.itertuples(index=False, name=None))
+        if vk_error:
+            add_note(df, f"vkospi: 파생상품지수 조회 실패 ({vk_error})")
+        return df
 
 
 def leveraged_share(days: list[tuple[date, list[dict[str, Any]]]]) -> pd.Series:
@@ -573,15 +608,19 @@ class FdrCachePrices(DataSource):
             notes = []
             if len(days) < n:
                 notes.append(f"캐시에 거래일 {len(days)}/{n}일만 있음")
+            window = {d for d, _ in days}
+            anchors: dict[date, int] = {}
             for k in range(1, cfg.price_anchor_years + 1):
                 hit = self.cache.trading_days("krx", years_before(asof, k), 1, asof)
                 if hit:
-                    frames.append(_fdr_price_frame(hit[0][1], hit[0][0], True))
+                    anchors.setdefault(hit[0][0], k)
+                    if hit[0][0] not in window:
+                        frames.append(_fdr_price_frame(hit[0][1], hit[0][0], True))
                 else:
                     notes.append(f"{k}년 전 기준점 없음 (캐시 보관 기간 밖)")
         except (KeyError, TypeError, ValueError) as exc:
             raise _shape_error(self.name, exc) from None
-        df = sort_frame(pd.concat(frames, ignore_index=True), ["date", "ticker"])
+        df = _finish_prices(frames, anchors)
         if days[0][0] != asof:
             add_note(df, f"기준일 {asof} 자료 없음 → 직전 거래일 {days[0][0]} 사용")
         for note in notes:

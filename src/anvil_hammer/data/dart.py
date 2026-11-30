@@ -227,12 +227,13 @@ FIELD_RULES: dict[str, FieldRule] = {
         ("이자의지급", "이자지급"),
     ),
     "depreciation": FieldRule(
+        ("CF",), ("ifrs-full_AdjustmentsForDepreciationExpense",), ("감가상각비",)
+    ),
+    # 감가상각비와 무형자산상각비를 합친 한 줄 — 있으면 이것만 쓴다 (상각비를 또 더하지 않음)
+    "dep_amort_combined": FieldRule(
         ("CF",),
-        (
-            "ifrs-full_AdjustmentsForDepreciationExpense",
-            "ifrs-full_AdjustmentsForDepreciationAndAmortisationExpense",
-        ),
-        ("감가상각비", "감가상각비와무형자산상각비"),
+        ("ifrs-full_AdjustmentsForDepreciationAndAmortisationExpense",),
+        ("감가상각비와무형자산상각비", "감가상각비및무형자산상각비"),
     ),
     "amortisation": FieldRule(
         ("CF",), ("ifrs-full_AdjustmentsForAmortisationExpense",), ("무형자산상각비",)
@@ -362,7 +363,10 @@ def normalize_statement(
         v = {f: _pick(items, rule, period, ytd=True) for f, rule in FIELD_RULES.items()}
         if all(math.isnan(x) for x in v.values()):
             continue  # 이 기간 값이 응답에 없음 (예: 신규 상장사의 전전기)
-        dep = [x for x in (v["depreciation"], v["amortisation"]) if not math.isnan(x)]
+        if not math.isnan(v["dep_amort_combined"]):
+            dep = [v["dep_amort_combined"]]
+        else:
+            dep = [x for x in (v["depreciation"], v["amortisation"]) if not math.isnan(x)]
         equity = _owners_equity(v)
         interest = v["interest_expense"]
         src = "is"
