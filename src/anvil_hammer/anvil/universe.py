@@ -4,7 +4,7 @@
 `included`(유니버스 포함 여부)와 `exclusion_reason`(탈락 사유, "; " 구분)을 붙인 표다.
 탈락 사유는 부록·깔때기 표에 그대로 쓰이므로 종목별로 모두 기록한다 (첫 사유에서 멈추지 않음).
 
-금융업(은행·보험·증권·지주)은 제외하지 않고 `track = "financial"` 로 분리한다 (§4.1, §4.3 별도 관문).
+금융업(은행·보험·증권·금융지주)은 제외하지 않고 `track = "financial"` 로 분리한다 (§4.1, §4.3 별도 관문).
 """
 
 from __future__ import annotations
@@ -18,23 +18,16 @@ from anvil_hammer.config import UniverseConfig
 
 GENERAL, FINANCIAL = "general", "financial"
 
-#: 업종명(KSIC 계열, 예: FDR `Industry`)에 이 문자열이 있으면 금융 트랙.
-#: KRX 분류에서 지주회사는 "기타 금융업" 이라 사양서의 "지주" 와 일치한다.
-FINANCIAL_INDUSTRY_KEYWORDS = ("은행", "보험", "증권", "금융", "신탁", "저축")
-#: 업종이 결측일 때만 쓰는 종목명 보조 규칙 (KRX Open API 종목정보에는 업종이 없다)
-FINANCIAL_NAME_KEYWORDS = (
-    "금융",
-    "은행",
-    "증권",
-    "보험",
-    "화재",
-    "생명",
-    "해상",
-    "캐피탈",
-    "카드",
-    "지주",
-    "홀딩스",
-)
+#: 업종명(KSIC 계열, 예: FDR `Industry`)에 이 문자열이 있으면 금융 트랙 (은행·보험·증권·신탁·저축).
+#: 증권사는 "금융 지원 서비스업" 으로 분류된다.
+FINANCIAL_INDUSTRY_KEYWORDS = ("은행", "보험", "신탁", "저축", "금융 지원 서비스")
+#: "기타 금융업" 은 금융지주(KB금융·신한지주 …)와 일반 지주회사(LG·CJ·롯데지주 …)가 섞여 있어
+#: 재무제표 구조(금융업 양식 = 매출액·매출총이익 행이 없음)로 가른다.
+HOLDING_INDUSTRY = "기타 금융업"
+#: 업종이 결측일 때만 쓰는 종목명 보조 규칙 (KRX Open API 종목정보에는 업종이 없다).
+#: '지주'·'홀딩스' 는 일반 지주회사가 대부분이라 쓰지 않는다 (금융지주는 재무제표 구조로 잡힌다).
+FINANCIAL_NAME_KEYWORDS = ("금융", "은행", "증권", "보험", "화재", "생명", "해상", "캐피탈", "카드")
+FINANCIAL_NAME_EXCLUDES = ("생명과학", "생명공학", "생명자원", "바이오")
 
 UNIVERSE_FRAME_COLUMNS = [
     "ticker",
@@ -74,13 +67,21 @@ def annual_frame(pit: pd.DataFrame) -> pd.DataFrame:
 def financial_window(annual: pd.DataFrame, asof: date, n_years: int) -> pd.DataFrame:
     """종목별 재무 완비 여부: 최근 n_years 연도가 모두 있고 핵심 열(CORE_FIELDS)이 채워졌는지.
 
-    반환 열: ticker, latest_fy, fy_start, years_complete(bool), fin_note
+    반환 열: ticker, latest_fy, fy_start, years_complete(bool), fin_note,
+    bank_like(최신 연도 재무제표가 금융업 양식 — 매출액·매출총이익 없이 순이익·자본만 있음)
     """
     want = expected_latest_fy(asof)
     rows = []
     for ticker, g in annual.groupby("ticker", sort=True):
         g = g.set_index("fiscal_year")
         latest = int(g.index.max())
+        last = g.loc[latest]
+        bank_like = bool(
+            pd.isna(last.get("revenue"))
+            and pd.isna(last.get("gross_profit"))
+            and not pd.isna(last.get("net_income"))
+            and not pd.isna(last.get("equity"))
+        )
         start = latest - n_years + 1
         note = ""
         if latest < want:
@@ -100,9 +101,10 @@ def financial_window(annual: pd.DataFrame, asof: date, n_years: int) -> pd.DataF
                 "fy_start": start,
                 "years_complete": note == "",
                 "fin_note": note,
+                "bank_like": bank_like,
             }
         )
-    cols = ["ticker", "latest_fy", "fy_start", "years_complete", "fin_note"]
+    cols = ["ticker", "latest_fy", "fy_start", "years_complete", "fin_note", "bank_like"]
     return pd.DataFrame(rows, columns=cols)
 
 
@@ -140,10 +142,11 @@ def price_snapshot(prices: pd.DataFrame, asof: date, lookback: int = 20) -> pd.D
 
 
 def anchor_snapshot(prices: pd.DataFrame, asof: date, max_years: int) -> pd.DataFrame:
-    """asof−k년 기준점(prices.is_anchor)의 시총·주식수 (M1·M2 입력).
+    """종목별 asof−k년 기준점(prices.is_anchor)의 시총·주식수 (M1·M2 입력).
 
-    k = max_years 부터 1 까지 내려가며 날짜가 ±45일 안에 맞는 첫 기준점을 쓴다 (N년 기준점이 없으면
-    가장 긴 가용 기간). 반환 열: ticker, anchor_date, anchor_years, anchor_mktcap, anchor_shares
+    k = max_years 부터 1 까지 내려가며 날짜가 ±45일 안에 맞는 기준점을 찾고, **종목마다** 행이 있는 가장
+    긴 k 를 쓴다 (N년 전에는 상장 전이었던 종목도 더 짧은 기간으로 계산).
+    반환 열: ticker, anchor_date, anchor_years, anchor_mktcap, anchor_shares
     """
     cols = ["ticker", "anchor_date", "anchor_years", "anchor_mktcap", "anchor_shares"]
     if "is_anchor" not in prices:
@@ -152,35 +155,62 @@ def anchor_snapshot(prices: pd.DataFrame, asof: date, max_years: int) -> pd.Data
     if px.empty:
         return pd.DataFrame(columns=cols)
     px["date"] = pd.to_datetime(px["date"])
+    px = px[px["mktcap"].notna() | px["shares"].notna()]
     dates = sorted(px["date"].unique())
+    parts = []
+    seen: set[str] = set()
     for k in range(max_years, 0, -1):
         target = pd.Timestamp(asof) - pd.DateOffset(years=k)
         gaps = [abs((pd.Timestamp(d) - target).days) for d in dates]
+        if not gaps:
+            break
         best = int(np.argmin(gaps))
         if gaps[best] > 45:
             continue
-        day = px[px["date"] == dates[best]].sort_values("ticker", kind="mergesort")
-        day = day.drop_duplicates("ticker")
-        return pd.DataFrame(
-            {
-                "ticker": day["ticker"].to_numpy(),
-                "anchor_date": day["date"].to_numpy(),
-                "anchor_years": k,
-                "anchor_mktcap": day["mktcap"].astype("float64").to_numpy(),
-                "anchor_shares": day["shares"].astype("float64").to_numpy(),
-            }
+        day = px[(px["date"] == dates[best]) & ~px["ticker"].isin(seen)]
+        day = day.sort_values("ticker", kind="mergesort").drop_duplicates("ticker")
+        if day.empty:
+            continue
+        seen.update(day["ticker"])
+        parts.append(
+            pd.DataFrame(
+                {
+                    "ticker": day["ticker"].to_numpy(),
+                    "anchor_date": day["date"].to_numpy(),
+                    "anchor_years": k,
+                    "anchor_mktcap": day["mktcap"].astype("float64").to_numpy(),
+                    "anchor_shares": day["shares"].astype("float64").to_numpy(),
+                }
+            )
         )
-    return pd.DataFrame(columns=cols)
+    if not parts:
+        return pd.DataFrame(columns=cols)
+    out = pd.concat(parts, ignore_index=True)
+    return out.sort_values("ticker", kind="mergesort").reset_index(drop=True)
 
 
-def classify_track(industry: object, name: object, separate: bool) -> tuple[str, str]:
-    """(트랙, 판정 근거). 업종이 있으면 업종으로, 없으면 종목명 보조 규칙으로."""
+def classify_track(
+    industry: object, name: object, separate: bool, bank_like: bool = False
+) -> tuple[str, str]:
+    """(트랙, 판정 근거).
+
+    - 업종이 있으면: 은행·보험·신탁·저축·금융 지원 서비스(증권) 업종은 금융, "기타 금융업"(지주회사)은
+      재무제표가 금융업 양식(`bank_like`)일 때만 금융 — 일반 지주회사(LG·CJ 등)는 일반 트랙.
+    - 업종이 없으면: 재무제표 양식, 그다음 종목명 규칙(생명과학·바이오 등 제외어 우선).
+    """
     if not separate:
         return GENERAL, "off"
     if isinstance(industry, str) and industry.strip():
-        hit = any(k in industry for k in FINANCIAL_INDUSTRY_KEYWORDS)
-        return (FINANCIAL if hit else GENERAL), "industry"
+        if any(k in industry for k in FINANCIAL_INDUSTRY_KEYWORDS):
+            return FINANCIAL, "industry"
+        if HOLDING_INDUSTRY in industry:
+            return (FINANCIAL, "industry+statement") if bank_like else (GENERAL, "industry")
+        return GENERAL, "industry"
+    if bank_like:
+        return FINANCIAL, "statement"
     n = str(name or "")
+    if any(x in n for x in FINANCIAL_NAME_EXCLUDES):
+        return GENERAL, "name"
     hit = any(k in n for k in FINANCIAL_NAME_KEYWORDS)
     return (FINANCIAL if hit else GENERAL), "name"
 
@@ -261,7 +291,8 @@ def build_universe(
         elif not bool(f["years_complete"]):
             reasons.append(f"재무 {n_years}년 미완비({f['fin_note']})")
         industry = getattr(r, "industry", None)
-        track, basis = classify_track(industry, name, cfg.financials_separate_track)
+        bank_like = bool(f["bank_like"]) if f is not None else False
+        track, basis = classify_track(industry, name, cfg.financials_separate_track, bank_like)
         rows.append(
             {
                 "ticker": t,

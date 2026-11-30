@@ -64,15 +64,22 @@ def test_growth_rate_rules():
 
 
 def test_scenarios_bracket_base():
-    p = scenario_params(0.05, 0.08, V, S)
-    assert p["bear"].g == pytest.approx(0.02) and p["bear"].r == pytest.approx(0.09)
-    assert p["bull"].g == pytest.approx(0.07) and p["bull"].r == pytest.approx(0.07)
+    p = scenario_params(0.05, 0.09, V, S)
+    assert p["bear"].g == pytest.approx(0.02) and p["bear"].r == pytest.approx(0.10)
+    assert p["bull"].g == pytest.approx(0.07) and p["bull"].r == pytest.approx(0.08)
     ivs = [dcf_value(100.0, p[k]) for k in ("bear", "base", "bull")]
     assert ivs[0] < ivs[1] < ivs[2]
 
 
+def test_bull_scenario_respects_r_floor():
+    # 기준 r 이 r_floor(8%)이면 낙관 시나리오도 8% — g 만 오른다 (사양서 r = max(…, r_floor))
+    p = scenario_params(0.05, 0.08, V, S)
+    assert p["bull"].r == pytest.approx(V.r_floor)
+    assert p["bull"].g == pytest.approx(0.07)
+
+
 def test_scenario_discount_rate_keeps_terminal_spread():
-    p = scenario_params(0.0, 0.02, ValuationConfig(r_floor=0.02, g_term=0.015), S)
+    p = scenario_params(0.0, 0.03, ValuationConfig(r_floor=0.02, g_term=0.015), S)
     assert p["bull"].r == pytest.approx(0.025)  # g_term + 1%p 아래로 내려가지 않음
 
 

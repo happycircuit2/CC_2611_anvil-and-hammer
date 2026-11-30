@@ -181,3 +181,64 @@ def test_data_flags_for_suspicious_equity():
     assert any("자기자본 급변 2021→2022" in f for f in flags)
     assert any("ROE 절댓값 100% 초과 [2021]" in f for f in flags)
     assert data_flags([2020, 2021], [100.0, 110.0], [0.1, 0.12]) == []
+
+
+def test_share_change_rules():
+    from anvil_hammer.anvil.metrics import share_change
+
+    none = {"split": 0, "issue": 0, "cancel": 0}
+    assert share_change(105.0, 100.0, none, 0.10) == (pytest.approx(0.05), "", "")
+    assert share_change(110.0, 100.0, none, 0.10)[0] == pytest.approx(0.10)  # 경계 포함
+    v, why, _ = share_change(120.0, 100.0, none, 0.10)  # 무상증자일 수도 → 판정 불가
+    assert math.isnan(v) and "무상증자" in why
+    v, why, _ = share_change(120.0, 100.0, {**none, "issue": 1}, 0.10)  # 유상증자 확인 → 희석
+    assert v == pytest.approx(0.20) and why == ""
+    v, why, _ = share_change(70.0, 100.0, none, 0.10)  # 병합·감자 의심
+    assert math.isnan(v) and "감자" in why
+    v, why, _ = share_change(76.0, 100.0, {**none, "cancel": 2}, 0.10)  # 자사주 소각으로 감소
+    assert v == pytest.approx(-0.24) and why == ""
+    v, why, _ = share_change(105.0, 100.0, {**none, "split": 1}, 0.10)
+    assert math.isnan(v) and "액면분할" in why
+    # 정확히 5배 → 1:5 액면분할 조정, 5.66배(분할 + 추가 발행)는 판정 불가
+    v, why, note = share_change(500.0, 100.0, none, 0.10)
+    assert v == pytest.approx(0.0) and why == "" and "1:5 액면분할" in note
+    v, why, _ = share_change(500.5, 100.0, none, 0.10)  # 정수배 ±0.2% 안
+    assert v == pytest.approx(0.001) and why == ""
+    v, why, _ = share_change(566.0, 100.0, none, 0.10)
+    assert math.isnan(v) and "액면분할" in why
+
+
+def test_dividend_streak_nan_is_not_zero():
+    from anvil_hammer.anvil.metrics import dividend_streak
+
+    assert dividend_streak([1.0, 1.0, 1.0]) == 3
+    assert dividend_streak([1.0, 0.0, 1.0]) == 1
+    assert dividend_streak([float("nan"), 1.0, 1.0]) == 2  # 중간 결측은 거기서 멈춤
+    assert math.isnan(dividend_streak([1.0, 1.0, float("nan")]))  # 최신 결측 → 판정 불가
+
+
+def test_oe_cagr_uses_consistent_basis(project):
+    data = D.all_data()
+    f = data["fundamentals"]
+    # 2021 만 감가상각비 결측 → 2021 OE 는 하한(순이익), 2025 는 완전한 값 → 순이익 CAGR 사용
+    f.loc[(f.ticker == "100000") & (f.fiscal_year == 2021), "dep_amort"] = np.nan
+    res = screen(data, D.ASOF, load_config(project), {})
+    a = row(res, "100000")
+    assert a["oe_cagr_basis"] == "net_income"
+    assert a["oe_cagr"] == pytest.approx((200 / 150) ** 0.25 - 1)
+    assert (
+        row(screen(D.all_data(), D.ASOF, load_config(project), {}), "100000")["oe_cagr_basis"]
+        == "owner_earnings"
+    )
+
+
+def test_cancel_count_window_is_n_years(project):
+    data = D.all_data()
+    old = pd.DataFrame(
+        {"ticker": ["100000"], "date": pd.to_datetime(["2020-06-01"]), "type": ["cancel"],
+         "amount": [np.nan], "shares": [np.nan]}
+    )  # fmt: skip
+    data["corp_actions"] = pd.concat([data["corp_actions"], old], ignore_index=True)
+    res = screen(data, D.ASOF, load_config(project), {})
+    assert row(res, "100000")["cancel_count"] == 1  # 2020-06 소각은 5년 창 밖
+    assert row(res, "100000")["ev_cancel_count"] == 1

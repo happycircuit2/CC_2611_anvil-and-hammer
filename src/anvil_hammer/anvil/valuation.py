@@ -6,7 +6,8 @@
     r  = max(국고채10년 + equity_premium, r_floor)  (국고채 결측 → r_floor)
 
 시나리오: 기준 (g, r) 에 `anvil_rules.valuation_scenarios` 의 이동폭을 더한다 (비관: g↓ r↑, 낙관: g↑ r↓).
-시나리오 r 은 TV 분모가 양수가 되도록 `g_term + MIN_TERMINAL_SPREAD` 아래로 내려가지 않는다.
+시나리오 r 도 `max(r_floor, g_term + MIN_TERMINAL_SPREAD)` 아래로 내려가지 않는다 (사양서 r_floor 준수,
+TV 분모 양수).
 
 내재가치는 **자기자본 가치**(오너 어닝은 이자 차감 후)이므로 시가총액과 바로 비교한다.
 `V4 = (IV_기준 − 시총) / IV_기준`. V4 ≥ `margin_of_safety_badge` 이면 "가격 매력" 배지.
@@ -72,12 +73,13 @@ def growth_rate(oe_cagr: float, v: ValuationConfig) -> tuple[float, str]:
 def scenario_params(
     g: float, r: float, v: ValuationConfig, s: ValuationScenarios
 ) -> dict[str, DcfParams]:
-    floor = v.g_term + MIN_TERMINAL_SPREAD
+    # 시나리오 r 도 사양서의 하한(r_floor)을 지킨다 → 기준 r 이 하한이면 낙관은 g 만 오른다
+    floor = max(v.r_floor, v.g_term + MIN_TERMINAL_SPREAD)
     shifts = {"bear": s.bear, "base": None, "bull": s.bull}
     out = {}
     for name, sh in shifts.items():
         gg = g if sh is None else g + sh.g_shift
-        rr = r if sh is None else max(r + sh.r_shift, floor)
+        rr = r if sh is None else r + sh.r_shift
         out[name] = DcfParams(g=gg, r=max(rr, floor), g_term=v.g_term)
     return out
 

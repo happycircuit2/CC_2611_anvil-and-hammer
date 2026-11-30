@@ -519,8 +519,9 @@ class DartFundamentals(DataSource):
                         and (year + 1, rc) not in planned
                         and year + 1 < plan[0][0]
                     ):
-                        # 과거 사업보고서가 비면(예: 금융업은 전체 재무제표 API 가 FY2023 보고서부터)
-                        # 한 해 뒤 보고서로 대신한다 — 그 보고서의 전기·전전기가 공백 두 해를 채운다.
+                        # 과거 사업보고서(Y)가 비면(예: 금융업은 전체 재무제표 API 가 FY2023 보고서부터)
+                        # Y+1 보고서로 대신한다 — Y−1·Y·Y+1 을 담으므로 Y−2 한 해만 비고, 그 해는
+                        # N년 창의 기초 자본(평균자기자본)용이라 모루는 기말 자본으로 대신한다.
                         todo.insert(0, (year + 1, rc))
                     out.extend(normalize_statement(items, t, corp, year, rc, fs_div))
                 except DartFatal:

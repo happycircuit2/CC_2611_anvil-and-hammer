@@ -64,9 +64,14 @@ def auto_evidence(
     corp_actions: pd.DataFrame | None,
     disclosures: pd.DataFrame | None,
     asof: date,
+    years: int,
 ) -> tuple[pd.DataFrame, dict[str, str | None]]:
-    """종목별 자동 근거와 근거 기간. asof 이후 공시는 쓰지 않는다."""
+    """종목별 자동 근거와 근거 기간 (최근 `years` 년, asof 이후 공시는 쓰지 않는다).
+
+    공시 캐시는 매 호 병합돼 길어지므로 기간을 고정해야 건수가 호마다 비교 가능하다.
+    """
     ts = pd.Timestamp(asof)
+    since = ts - pd.DateOffset(years=years)
     out = pd.DataFrame({"ticker": pd.Series(sorted(tickers), dtype=object)})
     window: dict[str, str | None] = {"corp_actions_from": None, "disclosures_from": None}
     for ty in EVENT_TYPES:
@@ -75,7 +80,7 @@ def auto_evidence(
     if corp_actions is not None and not corp_actions.empty:
         ca = corp_actions.copy()
         ca["date"] = pd.to_datetime(ca["date"])
-        ca = ca[ca["date"] <= ts]
+        ca = ca[(ca["date"] <= ts) & (ca["date"] >= since)]
         if not ca.empty:
             window["corp_actions_from"] = ca["date"].min().date().isoformat()
         counts = ca.groupby(["ticker", "type"], sort=True).size()
@@ -91,7 +96,7 @@ def auto_evidence(
     if disclosures is not None and not disclosures.empty:
         d = disclosures.copy()
         d["rcept_dt"] = pd.to_datetime(d["rcept_dt"])
-        d = d[d["rcept_dt"] <= ts]
+        d = d[(d["rcept_dt"] <= ts) & (d["rcept_dt"] >= since)]
         if not d.empty:
             window["disclosures_from"] = d["rcept_dt"].min().date().isoformat()
         vu = d[d["category"] == "value_up"].groupby("ticker")["rcept_dt"].max()

@@ -177,7 +177,9 @@ def test_missing_optional_data_continues(project):
     # 상장일·업종을 모르므로 400000 도 재무만 맞으면 유니버스에 들어가지만, 시세 기준 필터는 그대로
     uni = read(tables(ctx) / "anvil_universe.csv").set_index("ticker")
     assert "20일 평균 거래대금 미달" in uni.loc["700000", "exclusion_reason"]
-    assert uni.loc["300000", "track_basis"] == "name"  # 업종이 없으면 종목명 규칙
+    # 업종이 없으면 재무제표 양식(매출액·매출총이익 없음)으로 금융 판정
+    assert uni.loc["300000", "track"] == "financial"
+    assert uni.loc["300000", "track_basis"] == "statement"
 
 
 def test_pipeline_runs_anvil_stage(project):
@@ -210,3 +212,17 @@ def test_no_included_tickers(project):
     uni = read(tables(ctx) / "anvil_universe.csv").set_index("ticker")
     assert "최신 사업보고서 없음" in uni.loc["100000", "exclusion_reason"]
     assert read(tables(ctx) / "anvil_candidates.csv").empty
+
+
+def test_unavailable_rewrites_holdings_table(project):
+    D.write_project(project)
+    (project / "holdings.csv").write_text("ticker\n100000\n", "utf-8")
+    ctx = make_ctx(project, paths={"holdings": "holdings.csv"})
+    anvil_stage(ctx)
+    assert len(read(tables(ctx) / "anvil_holdings_review.csv")) == 1
+    (project / "data" / "cache" / "prices" / "20261130.parquet").unlink()
+    ctx = make_ctx(project, paths={"holdings": "holdings.csv"})
+    anvil_stage(ctx)
+    assert ctx.artifacts["anvil"]["status"] == "unavailable"
+    assert ctx.artifacts["anvil"]["holdings_review"] is None
+    assert read(tables(ctx) / "anvil_holdings_review.csv").empty  # 이전 결과가 남지 않음

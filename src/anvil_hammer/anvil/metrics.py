@@ -19,9 +19,14 @@
 - F1 EBITDA = 영업이익 + 감가상각비. 감가상각비 결측이면 영업이익(하한)을 써서 비율을 보수적으로 키운다.
 - F2 이자비용 0(또는 결측이면서 차입금 0)이면 상한값 `COVERAGE_CAP` 으로 둔다 (CSV 에 inf 를 쓰지 않음).
 - M1 1달러 테스트 = (시총_asof − 시총_asof−k년) / Σ(순이익 − 배당금 지급)_최근 k년. 배당 결측은 0.
-- M2 주식 수 변화 = 상장주식수_asof / 상장주식수_asof−k년 − 1. 주식 수가 1.5배 이상 늘었거나 기간 중
-  분할·무상증자 공시가 있으면 액면분할·무상증자로 인한 증가와 구분할 수 없어 NaN(판정 불가).
-- M3 배당 연속 연수(최근 연도부터 거꾸로 배당금 지급 > 0 인 연수), 자사주 소각 공시 건수.
+  k 는 종목별로 기준점이 있는 가장 긴 기간(≤ N, `anchor_years`).
+- M2 주식 수 변화 = 상장주식수_asof / 상장주식수_asof−k년 − 1. 무상증자·분할·병합·감자와 유상증자를
+  주식 수만으로는 구분할 수 없어 `share_change()` 규칙(정수배 = 액면분할 조정, 소각·유상증자 공시로 확인)
+  으로 값·판정 불가(NaN)를 가른다.
+- M3 배당 연속 연수(최근 연도부터 거꾸로 배당금 지급 > 0 인 연수, 최신 연도 결측이면 NaN),
+  최근 N년 자사주 소각 공시 건수.
+- DCF 성장률 입력 `oe_cagr` 는 양 끝 오너 어닝이 같은 기준(둘 다 하한이거나 둘 다 완전한 값)일 때만
+  오너 어닝으로, 아니면 순이익으로 계산한다 (`oe_cagr_basis`).
 - V1 오너 어닝 수익률 = OE / 시총, V2 = V1 − 국고채 10년(소수). 금융 트랙은 OE 대신 순이익.
 - V3 EV/EBIT = (시총 + 순차입금) / 영업이익. 영업이익 ≤ 0 이면 NaN.
 """
@@ -40,6 +45,8 @@ from anvil_hammer.anvil.universe import FINANCIAL
 
 COVERAGE_CAP = 1000.0
 SPLIT_SUSPECT_RATIO = 1.5
+SHRINK_SUSPECT_RATIO = 0.8
+SPLIT_INTEGER_TOL = 0.002
 MAINT_MIN = "min(capex, dep_amort)"
 MAINT_K = "dep_amort * k"
 
@@ -80,6 +87,7 @@ class MetricInputs:
     tax_rate: float
     min_years: int
     ktb_10y_pct: float  # 국고채 10년 (%). 결측이면 NaN
+    dilution_band: float = 0.10  # M2 관문 기준 (anvil_rules.gates.share_dilution_max)
 
 
 def latest_macro(macro: pd.DataFrame | None, series_id: str, asof: date) -> tuple[float, Any]:
@@ -180,6 +188,47 @@ def data_flags(years: list[int], equity: list[float], roe: list[float]) -> list[
     return flags
 
 
+def share_change(
+    shares: float, anchor_shares: float, events: dict[str, int], band: float
+) -> tuple[float, str, str]:
+    """M2 주식 수 변화 → (값, NaN 사유, 참고 메모).
+
+    상장주식수만으로는 유상증자(희석)와 무상증자·액면분할·병합·감자·인적분할을 구분할 수 없고, 공시 이력
+    (corp_actions, 기준점 이후)은 수집 기간이 짧다. 그래서
+    - 비율이 정수 k ≥ 2 의 ±0.2% 안이면 액면분할(또는 1:k−1 무상증자)로 보고 분할 조정값 비율/k − 1
+    - 그 밖에 비율 ≥ 1.5 이거나 분할·무상증자 공시가 있으면 → 판정 불가
+    - 비율 < 0.8 이면 자사주 소각 공시가 있을 때만 그대로(소각으로 인한 감소), 없으면 병합·감자 의심 → 판정 불가
+    - 증가율이 `band`(관문 기준)를 넘으면 유상증자 공시가 있을 때만 희석으로 확정, 없으면 판정 불가
+    """
+    ratio = _div(shares, anchor_shares)
+    if _nan(ratio):
+        return float("nan"), "상장주식수 결측", ""
+    k = round(ratio)
+    if k >= 2 and abs(ratio / k - 1) <= SPLIT_INTEGER_TOL:
+        return ratio / k - 1.0, "", f"주식 수 {ratio:.2f}배 — 1:{k} 액면분할 추정, 분할 조정값 사용"
+    if ratio >= SPLIT_SUSPECT_RATIO or events.get("split", 0) > 0:
+        return float("nan"), f"주식 수 {ratio:.2f}배 — 액면분할·무상증자 여부 확인 필요", ""
+    if ratio < SHRINK_SUSPECT_RATIO and events.get("cancel", 0) == 0:
+        return float("nan"), f"주식 수 {ratio:.2f}배 — 주식 병합·감자·분할 여부 확인 필요", ""
+    change = ratio - 1.0
+    if change > band + 1e-12 and events.get("issue", 0) == 0:
+        reason = f"주식 수 {change:+.1%} — 유상증자 공시 이력 없음, 무상증자 여부 확인 필요"
+        return float("nan"), reason, ""
+    return change, "", ""
+
+
+def dividend_streak(dividends: list[float]) -> float:
+    """최근 연도부터 거꾸로 배당금 지급 > 0 인 연수. 최신 연도가 결측이면 NaN, 중간 결측은 거기서 멈춘다."""
+    if not dividends or _nan(dividends[-1]):
+        return float("nan")
+    streak = 0
+    for dv in reversed(dividends):
+        if _nan(dv) or dv <= 0:
+            break
+        streak += 1
+    return float(streak)
+
+
 # --------------------------------------------------------------------------- 종목 단위
 def ticker_metrics(
     rows: pd.DataFrame,
@@ -257,7 +306,13 @@ def ticker_metrics(
     m["oe_margin"] = _div(oe[-1], last("revenue"))
     if _nan(m["oe_margin"]):
         why["oe_margin"] = "오너 어닝 또는 매출 결측"
-    m["oe_cagr"] = cagr(oe[0], oe[-1], len(years) - 1)
+    # 성장률은 양 끝이 같은 기준일 때만 (하한=순이익 vs 완전한 오너 어닝을 섞으면 g 가 부풀려진다)
+    if lb[0] == lb[-1]:
+        m["oe_cagr"] = cagr(oe[0], oe[-1], len(years) - 1)
+        cagr_basis = "owner_earnings"
+    else:
+        m["oe_cagr"] = cagr(ni[0], ni[-1], len(years) - 1)
+        cagr_basis = "net_income"
 
     # C2 ---------------------------------------------------------------------------------
     pairs = [(o, n_) for o, n_ in zip(col["ocf"], ni, strict=True) if not _nan(o) and not _nan(n_)]
@@ -310,28 +365,25 @@ def ticker_metrics(
         m["one_dollar"] = _div(d_mcap, retained)
         if _nan(m["one_dollar"]):
             why["one_dollar"] = f"누적 유보이익({k}년) ≤ 0" if not _nan(retained) else "순이익 결측"
-        ratio = _div(shares, _f(anchor["shares"]))
-        if _nan(ratio):
-            m["share_change"] = float("nan")
-            why["share_change"] = "상장주식수 결측"
-        elif ratio >= SPLIT_SUSPECT_RATIO or events.get("split", 0) > 0:
-            m["share_change"] = float("nan")
-            why["share_change"] = (
-                f"주식 수 {ratio:.2f}배 — 액면분할·무상증자 여부 확인 필요 (판정 불가)"
-            )
-        else:
-            m["share_change"] = ratio - 1.0
+        m2_events = {
+            "split": events.get("split", 0),
+            "issue": events.get("issue", 0),
+            "cancel": events.get("cancel_since_anchor", 0),
+        }
+        m["share_change"], reason, share_note = share_change(
+            shares, _f(anchor["shares"]), m2_events, p.dilution_band
+        )
+        if reason:
+            why["share_change"] = reason
     else:
         m["one_dollar"] = m["share_change"] = float("nan")
         why["one_dollar"] = why["share_change"] = "과거 시총·주식수 기준점 없음"
+        share_note = ""
 
     # M3 ---------------------------------------------------------------------------------
-    streak = 0
-    for dv in reversed(col["dividends_paid"]):
-        if _nan(dv) or dv <= 0:
-            break
-        streak += 1
-    m["div_streak"] = float(streak)
+    m["div_streak"] = dividend_streak(col["dividends_paid"])
+    if _nan(m["div_streak"]):
+        why["div_streak"] = "최신 연도 배당금 지급액 결측"
     m["cancel_count"] = float(events.get("cancel", 0))
 
     # V1~V3 ------------------------------------------------------------------------------
@@ -353,10 +405,13 @@ def ticker_metrics(
         why["pbr"] = "자기자본 ≤ 0 또는 결측"
 
     info = {
-        "data_flags": "; ".join(data_flags(years, col["equity"], roe)),
+        "data_flags": "; ".join(
+            [*data_flags(years, col["equity"], roe), *([share_note] if share_note else [])]
+        ),
         "oe_lower_bound": bool(lb[-1]),
         "ebitda_lower_bound": bool(ebitda_lb and not _nan(op)),
         "anchor_years": k,
+        "oe_cagr_basis": cagr_basis,
         "fy_start": fy_start,
         "latest_fy": latest_fy,
         "roe_by_year": ";".join(
@@ -371,6 +426,7 @@ INFO_COLUMNS = [
     "oe_lower_bound",
     "ebitda_lower_bound",
     "anchor_years",
+    "oe_cagr_basis",
     "fy_start",
     "latest_fy",
     "roe_by_year",
@@ -417,13 +473,21 @@ def compute_metrics(
     inc = universe[universe["included"]].sort_values("ticker", kind="mergesort")
     by_t = {t: g.set_index("fiscal_year") for t, g in annual.groupby("ticker", sort=True)}
     anc = anchor.set_index("ticker") if len(anchor) else None
-    anchor_years = int(anchor["anchor_years"].iloc[0]) if anc is not None else 0
-    # 분할·무상증자 공시는 기준점 이후만 본다
-    split_since = pd.Timestamp(anchor["anchor_date"].iloc[0]) if anc is not None else None
-    ev_all = event_counts(corp_actions, p.asof, None)
-    ev_split = event_counts(corp_actions, p.asof, split_since)
-    cancel = ev_all[ev_all["type"] == "cancel"].set_index("ticker")["n"].to_dict()
-    split = ev_split[ev_split["type"] == "split"].set_index("ticker")["n"].to_dict()
+    # 공시 건수(M3 소각)는 최근 N년만 — 캐시 누적 기간에 따라 점수가 흔들리지 않게
+    since = pd.Timestamp(p.asof) - pd.DateOffset(years=p.n_years)
+    counts = event_counts(corp_actions, p.asof, since)
+    by_type = {
+        ty: g.set_index("ticker")["n"].to_dict() for ty, g in counts.groupby("type", sort=True)
+    }
+    # 분할·무상증자·유상증자 공시는 종목별 기준점 이후만 (M2)
+    m2_events = pd.DataFrame(columns=["ticker", "date", "type"])
+    if corp_actions is not None and not corp_actions.empty and anc is not None:
+        ca = corp_actions[["ticker", "date", "type"]].copy()
+        ca["date"] = pd.to_datetime(ca["date"])
+        ca = ca[ca["date"] <= pd.Timestamp(p.asof)]
+        ca["since"] = ca["ticker"].map(anc["anchor_date"])
+        m2_events = ca[ca["since"].notna() & (ca["date"] >= pd.to_datetime(ca["since"]))]
+    m2_counts = m2_events.groupby(["ticker", "type"], sort=True).size().to_dict()
 
     recs, whys = [], []
     for u in inc.itertuples(index=False):
@@ -433,11 +497,16 @@ def compute_metrics(
         a = None
         if anc is not None and t in anc.index:
             a = {
-                "years": anchor_years,
+                "years": int(anc.at[t, "anchor_years"]),
                 "mktcap": anc.at[t, "anchor_mktcap"],
                 "shares": anc.at[t, "anchor_shares"],
             }
-        events = {"cancel": int(cancel.get(t, 0)), "split": int(split.get(t, 0))}
+        events = {
+            "cancel": int(by_type.get("cancel", {}).get(t, 0)),  # M3 (최근 N년)
+            "split": int(m2_counts.get((t, "split"), 0)),  # M2 (기준점 이후)
+            "issue": int(m2_counts.get((t, "issue"), 0)),
+            "cancel_since_anchor": int(m2_counts.get((t, "cancel"), 0)),
+        }
         snap = {"mktcap": u.mktcap, "shares": u.shares}
         m, why, info = ticker_metrics(
             rows, int(u.fy_start), int(u.latest_fy), snap, a, events, u.track, p

@@ -97,6 +97,7 @@ CANDIDATE_COLUMNS = [
     "oe_lower_bound",
     "ebitda_lower_bound",
     "anchor_years",
+    "oe_cagr_basis",
     "g_base",
     "g_basis",
     "roe_by_year",
@@ -214,6 +215,7 @@ def screen(
         tax_rate=rules.metrics.nopat_tax_rate,
         min_years=rules.metrics.min_years,
         ktb_10y_pct=ktb,
+        dilution_band=rules.gates.share_dilution_max,
     )
     inc = universe[universe["included"]]
     metrics, why = compute_metrics(inc, annual, anchor, data.get("corp_actions"), p)
@@ -244,7 +246,7 @@ def screen(
     tickers = full["ticker"].tolist()
     full = full.merge(qual_mod.review_table(tickers, reviews), on="ticker", how="left")
     evidence, ev_window = qual_mod.auto_evidence(
-        tickers, data.get("corp_actions"), data.get("disclosures"), asof
+        tickers, data.get("corp_actions"), data.get("disclosures"), asof, n
     )
     full = full.merge(evidence, on="ticker", how="left")
     full["badges"] = np.where(full["price_badge"].fillna(False).astype(bool), BADGE, "")
@@ -517,8 +519,20 @@ def anvil_stage(ctx: RunContext) -> None:
         _write(empty, FAILURE_COLUMNS, tables / TABLES["gate_failures"])
         _write(empty, UNIVERSE_COLUMNS, tables / TABLES["universe"])
         _write(empty, metric_table_columns(empty), tables / TABLES["metrics"])
+        s = cfg.settings
+        if s.paths.holdings and s.report.include_holdings_review:
+            # 이전 실행의 보유 점검 표가 남아 빈 후보 표와 어긋나지 않게 헤더만 다시 쓴다
+            _write(empty, HOLDINGS_COLUMNS, tables / TABLES["holdings_review"])
+            paths["holdings_review"] = f"tables/{TABLES['holdings_review']}"
         ctx.artifacts["anvil"] = _jsonable(
-            {**base, "status": "unavailable", "missing": missing, "top": [], "funnel": {}}
+            {
+                **base,
+                "status": "unavailable",
+                "missing": missing,
+                "top": [],
+                "funnel": {},
+                "holdings_review": None,
+            }
         )
         return
 
