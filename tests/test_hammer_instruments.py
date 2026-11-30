@@ -97,15 +97,40 @@ def test_conservative_preset_disallows_double_leverage():
     assert all(abs(p.leverage) == 1 for p in picks)
 
 
-def test_theme_specific_gap_override_with_warning():
-    c = screen(sample_etp())
-    us = row_of(c, "400001")
-    assert bool(us["eligible"]) and us["tracking_gap_limit"] == 0.03
-    assert "전역 기준 1% 초과" in us["warnings"]
-    cfg = Instruments.model_validate(
-        {"themes": {"us_equity": {"underlying_keywords": ["S&P500"], "leverage": [1]}}}
+def test_gap_limit_by_underlying_market():
+    """괴리율 상한은 테마가 아니라 상품별 기초자산(국내 1%, 해외 2%)으로 정한다."""
+    rules = CFG.selection_rules
+    assert (rules.max_abs_tracking_gap_domestic, rules.max_abs_tracking_gap_overseas) == (
+        0.01,
+        0.02,
     )
-    assert not bool(row_of(screen(sample_etp(), cfg=cfg), "400001")["eligible"])
+    df = etp_frame(
+        [
+            etp_row("D1", "국내 200", "코스피 200", gap=0.015),  # 국내 1.5% > 1%
+            etp_row("O1", "미국 S&P500", "S&P 500", gap=0.019),  # 해외 1.9% ≤ 2%
+            etp_row("O2", "미국 나스닥100", "NASDAQ 100", gap=0.0201),  # 해외 2.01% > 2%
+            etp_row("F1", "미국달러선물", "미국달러선물지수", gap=0.015),  # 이름에 '미국' 이 있어도 국내 선물
+        ]
+    )  # fmt: skip
+    c = screen(df).set_index("ticker")
+    assert c.loc["D1", "underlying_market"] == "국내" and not bool(c.loc["D1", "eligible"])
+    assert c.loc["O1", "underlying_market"] == "해외" and c.loc["O1", "tracking_gap_limit"] == 0.02
+    assert bool(c.loc["O1", "eligible"]) and not bool(c.loc["O2", "eligible"])
+    assert "괴리율" in c.loc["O2", "fail_reasons"]
+    assert c.loc["F1", "underlying_market"] == "국내" and not bool(c.loc["F1", "eligible"])
+
+
+def test_underlying_market_classification():
+    r = CFG.selection_rules
+    f = inst.underlying_market
+    assert f("KRX 반도체", "KODEX 반도체", r) == "국내"
+    assert f("S&P 500 Total Return Index", "삼성 S&P500 TR ETN", r) == "해외"
+    assert f("미국달러선물지수", "KIWOOM 미국달러선물", r) == "국내"
+    assert f("S&P GSCI Crude Oil Index ER", "KODEX WTI원유선물(H)", r) == "해외"
+    assert (
+        f("KAP 국고채 10년 지수(TR)", "PLUS 국고채10년액티브", r) == "국내"
+    )  # PLUS 의 'US' 는 해외 아님
+    assert f(None, "TIGER 일본엔선물", r) == "국내"  # 엔선물은 KRX 상장 선물
 
 
 def test_three_x_names_are_flagged():

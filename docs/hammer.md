@@ -83,7 +83,7 @@ CSV 는 UTF-8(BOM 없음), 줄바꿈 `\n`, **결측은 `—`** (`pd.read_csv(pat
 |---|---|---|
 | `tables/macro_dashboard.csv` | 설정 지표 (블록·지표 순) | `block, id, label, unit, freq, level, level_date, chg_1m, chg_3m, chg_12m, z, z_mean, z_std, z_obs, z_years, imbalance, direction(up/down/flat), arrow(↑↓→—), stale, short_history, status(ok/missing), note` |
 | `tables/hammer_status.csv` | 가설 카드 (id 순) | `id, title, card_status, direction, theme, ref_metric, current, pnl, pnl_points, R, stop_hit, target_hit, falsified, falsification, stage, stage_label, stage_confidence, suggestion(maintain/reduce/exit-review/close), suggestion_label, reasons, base…weight, binding, instruments, notes` |
-| `tables/instrument_candidates.csv` | 테마·배율·순위 순 | `theme, leverage, rank(통과만), eligible, preset_allowed, ticker, name, type, underlying, aum, avg_value_20d, tracking_gap, tracking_gap_limit, issuer, maturity, max_holding_weeks, fail_reasons, warnings` |
+| `tables/instrument_candidates.csv` | 테마·배율·순위 순 | `theme, leverage, rank(통과만), eligible, preset_allowed, ticker, name, type, underlying, aum, avg_value_20d, tracking_gap, underlying_market(국내/해외), tracking_gap_limit(국내 1%·해외 2%), issuer, maturity, max_holding_weeks, fail_reasons, warnings` |
 | `tables/theme_stages.csv` | 테마 (이름순) | `theme, stage, label, hint, confidence, trend_gap_pct, surge_z, crowding_z, fundamental_score, evidence, missing` |
 | `tables/regime_components.csv` | 구성요소 (이름순) | `component, weight, available, stress_z, score, as_of, note` |
 | `tables/policy_checks.csv` | 질문 × 보조 수치 | `key, question, metric, label, value, unit, as_of, aux_flag, aux_rule, user_judgment(빈칸)` |
@@ -105,7 +105,7 @@ CSV 는 UTF-8(BOM 없음), 줄바꿈 `\n`, **결측은 `—`** (`pd.read_csv(pat
 
 ## 5. 알려진 한계 (2026-11-30 실제 데이터 기준)
 
-- **pykrx 는 KRX 로그인 없이는 빈 응답** → `foreign_net_buy_20d`, `retail_net_buy_concentration`, `kospi_pbr`, `kospi_per` 결측.
+- pykrx 는 `KRX_ID`/`KRX_PW` 로그인이 필요하다(2026-11-30 실호출로 투자자별 매매·KOSPI PER/PBR 조회 확인, 국면 coverage 1.0). 로그인은 `import pykrx` 시점에 일어나 응답이 깨지면 import 가 실패하므로 `import_optional` 이 이를 `DataSourceError` 로 바꿔 다음 원천으로 넘긴다. 자격 증명이 없으면 이 네 지표는 결측이고 `foreign_selling_z` 가 빠진다.
   국면에서 `foreign_selling_z`(가중 0.15)가 빠지고 남은 가중치로 재정규화된다(coverage 0.85).
   쏠림 대리 지표 중 2개가 빠지고, 수동 CSV(`margin_debt_to_mktcap`, `investor_deposits`)도 없으면 단계 판정 신뢰도는 모두 low.
 - KRX 지수 계열은 수집 기간이 짧다(약 260거래일): VKOSPI Z 는 약 1년 이력(`short_history`), 200일선 괴리·레버리지 ETF 비중은 Z "—".
