@@ -1,0 +1,36 @@
+{
+ "list": [
+  {
+   "adt_a_atn": "참석",
+   "aq_dd": "2026년 11월 30일",
+   "aq_mth": "코스닥 시장을 통한 장내 직접 취득",
+   "aq_pp": "주가안정 및 주주가치 향상",
+   "aq_wtn_div_estk": "-",
+   "aq_wtn_div_estk_rt": "-",
+   "aq_wtn_div_ostk": "-",
+   "aq_wtn_div_ostk_rt": "-",
+   "aqexpd_bgd": "2026년 12월 01일",
+   "aqexpd_edd": "2027년 02월 23일",
+   "aqpln_prc_estk": "-",
+   "aqpln_prc_ostk": "2,000,000,000",
+   "aqpln_stk_estk": "-",
+   "aqpln_stk_ostk": "757,575",
+   "corp_cls": "K",
+   "corp_code": "90000001",
+   "corp_name": "샘플1",
+   "d1_prodlm_estk": "-",
+   "d1_prodlm_ostk": "75,757",
+   "eaq_estk": "-",
+   "eaq_estk_rt": "-",
+   "eaq_ostk": "-",
+   "eaq_ostk_rt": "-",
+   "hdexpd_bgd": "-",
+   "hdexpd_edd": "-",
+   "od_a_at_b": "-",
+   "od_a_at_t": "1",
+   "rcept_no": "20261130001638"
+  }
+ ],
+ "message": "정상",
+ "status": "000"
+}

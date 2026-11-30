@@ -61,5 +61,5 @@
 ## Action Items
 
 1. [x] `data/base.py`, `data/schemas.py`, `data/pit.py`, `data/store.py`, `config.py` 구현과 테스트 (P0)
-2. [ ] 원천 어댑터와 체인 구성 (P1)
+2. [x] 원천 어댑터와 체인 구성 (P1, [ADR-0002](0002-p1-data-layer.md))
 3. [ ] WeasyPrint 설치 확인과 대체 렌더 경로 (P4)

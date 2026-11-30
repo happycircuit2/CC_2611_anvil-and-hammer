@@ -1,0 +1,289 @@
+"""KRX 어댑터 — KRX Open API(합성 응답, 개발 명세서 필드 기준), FDR 캐시, 네이버, pykrx(가짜 모듈)."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from anvil_hammer.data import krx
+from anvil_hammer.data.base import FallbackChain
+from anvil_hammer.data.schemas import LISTINGS, validate
+from anvil_hammer.errors import DataSourceError, MissingCredentialError
+from fakes import (
+    FakeResponse,
+    FakeSession,
+    all_raw_names,
+    fixture_bytes,
+    fixture_json,
+    make_env,
+    ok,
+)
+
+ASOF = date(2026, 11, 30)  # 월요일 — 당일 자료는 다음 날 제공되므로 빈 응답
+KEY = "KrxTestKey0123456789"
+TRADING = {"20261127": 1.0, "20261126": 0.5, "20251128": 0.8}  # 날짜 → 거래대금 배율
+
+
+def krx_handler(url, params, headers):
+    name = url.rsplit("/", 1)[-1]
+    if "isu_base_info" in name:
+        return ok(fixture_json(f"krx/{name}.json"))
+    bas = params["basDd"]
+    if bas not in TRADING:
+        return ok({"OutBlock_1": []})
+    obj = fixture_json(f"krx/{name}.json")
+    for r in obj["OutBlock_1"]:
+        r["BAS_DD"] = bas
+        if "ACC_TRDVAL" in r:
+            r["ACC_TRDVAL"] = str(int(float(r["ACC_TRDVAL"]) * TRADING[bas]))
+    return ok(obj)
+
+
+@pytest.fixture
+def keyed(monkeypatch):
+    monkeypatch.setenv("KRX_API_KEY", KEY)
+
+
+@pytest.fixture
+def session():
+    return FakeSession([("data-dbg.krx.co.kr", krx_handler)])
+
+
+def test_prices_from_open_api(tmp_path, session, keyed):
+    env = make_env(tmp_path, session)
+    df = krx.KrxOpenApiPrices(env).fetch(ASOF)
+    assert sorted(df["date"].dt.strftime("%Y%m%d").unique()) == ["20251128", "20261126", "20261127"]
+    assert df.loc[df["is_anchor"], "date"].dt.strftime("%Y%m%d").unique().tolist() == ["20251128"]
+    row = df[(df["ticker"] == "000010") & (df["date"] == "2026-11-27")].iloc[0]
+    assert (
+        row["close"] == 178500 and row["mktcap"] == 1043560731528000 and row["shares"] == 5846278608
+    )
+    assert set(df["market"]) == {"KOSPI", "KOSDAQ"}
+    assert any("기준일 2026-11-30 자료 없음" in n for n in df.attrs["notes"])
+    # 인증키는 헤더로만, 파라미터·raw 파일에는 없다
+    assert all(c["headers"].get("AUTH_KEY") == KEY for c in session.calls)
+    assert all(KEY not in json.dumps(c["params"]) for c in session.calls)
+    raw_root = tmp_path / "raw"
+    assert all(KEY not in n for n in all_raw_names(raw_root))
+    assert all(KEY.encode() not in p.read_bytes() for p in raw_root.rglob("*.json"))
+
+
+def test_raw_cache_makes_rerun_offline_and_deterministic(tmp_path, session, keyed):
+    first = krx.KrxOpenApiPrices(make_env(tmp_path, session)).fetch(ASOF)
+    dead = FakeSession([("", DataSourceError("x", "down"))])
+    second = krx.KrxOpenApiPrices(make_env(tmp_path, dead)).fetch(ASOF)
+    pd.testing.assert_frame_equal(first, second)
+    assert dead.calls == []
+
+
+def test_missing_key_falls_back_to_fdr_cache(tmp_path, session):
+    def fdr(url, params, headers):
+        if url.endswith("/krx/2026-11-27.csv"):
+            return FakeResponse(200, fixture_bytes("fdr/krx_2026-11-27.csv"))
+        return FakeResponse(404, b"404: Not Found")
+
+    session.add("raw.githubusercontent.com", fdr)
+    env = make_env(tmp_path, session)
+    res = FallbackChain("prices", [krx.KrxOpenApiPrices(env), krx.FdrCachePrices(env)]).fetch(ASOF)
+    assert res.source == "fdr_cache" and res.used_fallback
+    assert "MissingCredentialError" in res.provenance[0].reason
+    assert set(res.data["ticker"]) == {"000010", "000020", "000030"}  # 코넥스 제외
+    notes = " ".join(res.data.attrs["notes"])
+    assert "1/2일만" in notes and "기준점 없음" in notes
+
+
+def test_unauthorized_key_is_source_error(tmp_path, keyed):
+    s = FakeSession(
+        [("data-dbg.krx.co.kr", FakeResponse(401, fixture_bytes("krx/unauthorized.json")))]
+    )
+    with pytest.raises(DataSourceError, match="HTTP 401"):
+        krx.KrxOpenApiPrices(make_env(tmp_path, s)).fetch(ASOF)
+
+
+def test_schema_violation_falls_back(tmp_path, keyed):
+    def dup(url, params, headers):
+        obj = krx_handler(url, params, headers).json()
+        obj["OutBlock_1"] = obj["OutBlock_1"] * 2  # 기본키 중복 → SchemaError
+        return ok(obj)
+
+    class Stub(krx.KrxOpenApiPrices):
+        name = "stub"
+
+        def _fetch(self, asof, **params):
+            return pd.DataFrame(
+                {
+                    "date": pd.to_datetime([asof]),
+                    "ticker": ["000010"],
+                    "close": [1.0],
+                    "volume": [1.0],
+                    "value": [1.0],
+                    "mktcap": [1.0],
+                    "shares": [1.0],
+                }
+            )
+
+    env = make_env(tmp_path, FakeSession([("data-dbg.krx.co.kr", dup)]))
+    res = FallbackChain("prices", [krx.KrxOpenApiPrices(env), Stub(env)]).fetch(ASOF)
+    assert res.source == "stub" and "SchemaError" in res.provenance[0].reason
+
+
+def test_listings_flags(tmp_path, session, keyed):
+    df = krx.KrxOpenApiListings(make_env(tmp_path, session)).fetch(ASOF)
+    validate(df, LISTINGS)
+    by = df.set_index("ticker")
+    assert by.loc["000040", "is_spac"] and not by.loc["000010", "is_spac"]
+    assert by.loc["000050", "is_reit"]
+    assert by.loc["000060", "is_managed"]
+    assert by.loc["000030", "is_halted"] and not by.loc["000010", "is_halted"]
+    assert by.loc["000015", "stock_kind"] == "구형우선주"
+    assert by.loc["000010", "list_date"] == pd.Timestamp("1975-06-11")
+    assert df["industry"].isna().all()
+    assert any("업종" in n for n in df.attrs["notes"])
+
+
+def test_etp_master(tmp_path, session, keyed):
+    df = krx.KrxOpenApiEtp(make_env(tmp_path, session)).fetch(ASOF).set_index("ticker")
+    assert df.loc["900110", "leverage"] == -2
+    assert df.loc["900100", "leverage"] == 1 and pd.isna(df.loc["900100", "currency_hedged"])
+    assert df.loc["900120", "currency_hedged"]
+    assert df.loc["900200", "type"] == "ETN" and df.loc["900200", "leverage"] == 2
+    assert df.loc["900200", "issuer"] == "샘플"
+    assert df.loc["900200", "tracking_gap"] == pytest.approx(12000 / 11880 - 1)
+    assert df.loc["900100", "aum"] == 21245100000000
+    assert df.loc["900100", "avg_value_20d"] == pytest.approx(1413991000000 * 0.75)  # 2일 평균
+    assert np.isnan(df.loc["900100", "expense_ratio"])
+
+
+def test_index_and_etf_share_macro(tmp_path, session, keyed):
+    env = make_env(tmp_path, session)
+    df = krx.KrxOpenApiIndexMacro(env).fetch(ASOF, series=["kospi", "kospi_200dma_gap", "vkospi"])
+    got = df.groupby("series_id")["value"].last()
+    assert got["kospi"] == pytest.approx(4915.68) and got["vkospi"] == pytest.approx(24.31)
+    assert "kospi_200dma_gap" not in got  # 200일이 차지 않으면 값 없음
+    share = krx.KrxOpenApiEtfShareMacro(env).fetch(ASOF, series=["leveraged_etf_value_share"])
+    expected = 900000000000 / (1413991000000 + 900000000000 + 10000000000) * 100
+    assert share["value"].iloc[-1] == pytest.approx(expected)
+
+
+def test_dma_gap():
+    s = pd.Series(np.arange(1.0, 301.0), index=pd.date_range("2026-01-01", periods=300))
+    gap = krx.dma_gap(s)
+    assert gap.iloc[:199].isna().all()
+    assert gap.iloc[-1] == pytest.approx((300 / np.mean(np.arange(101.0, 301.0)) - 1) * 100)
+
+
+@pytest.mark.parametrize(
+    ("name", "lev"),
+    [
+        ("KODEX 200", 1),
+        ("KODEX 레버리지", 2),
+        ("KODEX 인버스", -1),
+        ("KODEX 200선물인버스2X", -2),
+        ("TIGER 미국나스닥100레버리지(합성)", 2),
+        ("신한 인버스 2X WTI원유 선물 ETN", -2),
+    ],
+)
+def test_parse_leverage(name, lev):
+    assert krx.parse_leverage(name) == lev
+
+
+def test_listings_from_fdr_cache(tmp_path):
+    def fdr(url, params, headers):
+        if url.endswith("/krx/2026-11-27.csv"):
+            return FakeResponse(200, fixture_bytes("fdr/krx_2026-11-27.csv"))
+        if url.endswith("/desc/2026-11-27.csv"):
+            return FakeResponse(200, fixture_bytes("fdr/desc_2026-11-27.csv"))
+        return FakeResponse(404)
+
+    df = krx.FdrCacheListings(make_env(tmp_path, FakeSession([("githubusercontent", fdr)]))).fetch(
+        ASOF
+    )
+    by = df.set_index("ticker")
+    assert by.loc["000010", "industry"] == "통신 및 방송 장비 제조업"
+    assert by.loc["000030", "is_halted"]
+    assert "000070" not in by.index  # KONEX 제외
+
+
+def test_naver_snapshot_only_for_recent_asof(tmp_path):
+    s = FakeSession([("finance.naver.com", ok(fixture_bytes("naver/etfItemList.json")))])
+    env = make_env(tmp_path, s, today=lambda: date(2026, 12, 2))
+    df = krx.NaverEtfSnapshot(env).fetch(ASOF).set_index("ticker")
+    assert df.loc["901100", "leverage"] == -2
+    assert df.loc["900100", "aum"] == 212451 * 1e8
+    old = make_env(tmp_path, s, today=lambda: date(2027, 3, 1))
+    with pytest.raises(DataSourceError, match="스냅샷"):
+        krx.NaverEtfSnapshot(old).fetch(ASOF)
+
+
+# --------------------------------------------------------------------------- 선택 의존성 (가짜 모듈)
+def _importer(**modules):
+    def imp(name):
+        if name in modules:
+            return modules[name]
+        raise ImportError(name, name=name)
+
+    return imp
+
+
+def test_optional_dependency_missing_is_source_error(tmp_path):
+    env = make_env(tmp_path, FakeSession(), importer=_importer())
+    with pytest.raises(DataSourceError, match="미설치"):
+        krx.PykrxPrices(env).fetch(ASOF)
+    with pytest.raises(DataSourceError, match="미설치"):
+        krx.FdrIndexMacro(env).fetch(ASOF, series=["kospi"])
+
+
+def test_pykrx_empty_response_is_source_error(tmp_path):
+    stock = SimpleNamespace(get_market_cap=lambda *a, **k: pd.DataFrame())
+    env = make_env(tmp_path, FakeSession(), importer=_importer(**{"pykrx.stock": stock}))
+    with pytest.raises(DataSourceError, match="KRX 로그인"):
+        krx.PykrxPrices(env).fetch(ASOF)
+
+
+def test_pykrx_flows_and_valuation(tmp_path):
+    days = pd.bdate_range("2026-09-01", "2026-11-27")
+    flows = pd.DataFrame({"개인": 10.0, "외국인합계": -5.0, "기관합계": -5.0}, index=days)
+    idx = pd.DataFrame({"거래대금": 1000.0}, index=days)
+    fund = pd.DataFrame({"PER": 15.0, "PBR": 1.1}, index=days)
+    stock = SimpleNamespace(
+        get_market_trading_value_by_date=lambda *a, **k: flows,
+        get_index_ohlcv=lambda *a, **k: idx,
+        get_index_fundamental=lambda *a, **k: fund,
+    )
+    env = make_env(tmp_path, FakeSession(), importer=_importer(**{"pykrx.stock": stock}))
+    f = (
+        krx.PykrxFlowsMacro(env)
+        .fetch(ASOF, series=list(krx.KRX_FLOW_SERIES))
+        .groupby("series_id")["value"]
+        .last()
+    )
+    assert f["foreign_net_buy_20d"] == -100.0
+    assert f["retail_net_buy_concentration"] == pytest.approx(1.0)  # 200 / 20000 * 100
+    v = (
+        krx.PykrxValuationMacro(env)
+        .fetch(ASOF, series=list(krx.KRX_VALUATION_SERIES))
+        .groupby("series_id")["value"]
+        .last()
+    )
+    assert (v["kospi_per"], v["kospi_pbr"]) == (15.0, 1.1)
+
+
+def test_fdr_index_macro(tmp_path):
+    days = pd.bdate_range("2025-06-02", "2026-11-30")
+    ks11 = pd.DataFrame({"Close": np.linspace(2500, 5000, len(days))}, index=days)
+    fdr = SimpleNamespace(DataReader=lambda code, start, end: ks11)
+    env = make_env(tmp_path, FakeSession(), importer=_importer(FinanceDataReader=fdr))
+    df = krx.FdrIndexMacro(env).fetch(ASOF, series=["kospi", "kospi_200dma_gap", "vkospi"])
+    assert set(df["series_id"]) == {"kospi", "kospi_200dma_gap"}
+    assert df["date"].max() <= pd.Timestamp(ASOF)
+
+
+def test_missing_credential_raised_before_any_call(tmp_path, session):
+    with pytest.raises(MissingCredentialError, match="KRX_API_KEY"):
+        krx.KrxOpenApiEtp(make_env(tmp_path, session)).fetch(ASOF)
+    assert session.calls == []

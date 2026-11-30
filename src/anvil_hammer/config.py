@@ -90,9 +90,47 @@ class ReportConfig(_Strict):
 class PathsConfig(_Strict):
     raw: str = "data/raw"
     cache: str = "data/cache"
+    manual: str = "data/manual"
     theses: str = "theses"
     qualitative: str = "qualitative"
     holdings: str | None = None
+
+
+DatasetName = Literal[
+    "listings", "prices", "etp_master", "fundamentals", "corp_actions", "disclosures", "macro"
+]
+
+
+class HttpConfig(_Strict):
+    """HTTP 재시도·간격 (P1 §3.1). 원천별 최소 호출 간격은 호출 한도를 고려한 값."""
+
+    timeout_sec: float = Field(30.0, gt=0)
+    max_retries: int = Field(3, ge=0, le=5)
+    backoff_sec: float = Field(1.0, ge=0)
+    workers: int = Field(4, ge=1, le=16)  # DART 처럼 호출이 많은 원천의 동시 요청 수
+    min_interval_sec: dict[str, float] = {
+        "krx": 0.05,
+        "dart": 0.1,  # OpenDART: 일 20,000회 한도
+        "ecos": 0.05,
+        "fred": 0.5,  # FRED: 분당 120회 한도
+        "fdr_cache": 0.0,
+        "naver": 0.2,
+    }
+
+
+class FetchConfig(_Strict):
+    """데이터 수집 범위 (P1). 값이 없으면 기본값을 쓴다."""
+
+    price_lookback_days: int = Field(20, ge=1, le=260)  # 거래일 수 (20일 평균 거래대금 등)
+    price_anchor_years: int = Field(5, ge=0, le=10)  # asof−k년 시점 시총·주식수 (M1·M2)
+    fundamentals_years: int = Field(6, ge=1, le=15)  # 연간 재무 연수 (비교기 포함)
+    include_quarterly: bool = True
+    corp_actions_lookback_months: int = Field(12, ge=1, le=120)
+    macro_history_years: int = Field(12, ge=1, le=40)  # Z 10년 + YoY 계산용 여유
+    krx_index_lookback_days: int = Field(260, ge=1, le=600)  # 200일선 계산용 거래일
+    max_tickers: int | None = Field(None, ge=1)  # 개발·점검용 종목 수 제한 (None = 전체)
+    priority: dict[DatasetName, list[str]] = {}  # 데이터셋별 원천 우선순위 재정의 (선택)
+    http: HttpConfig = HttpConfig()
 
 
 class CalendarConfig(_Strict):
@@ -113,6 +151,7 @@ class Settings(_Strict):
     costs: CostsConfig = CostsConfig()
     report: ReportConfig = ReportConfig()
     paths: PathsConfig = PathsConfig()
+    fetch: FetchConfig = FetchConfig()
     api_keys_env: dict[str, str] = {
         "dart": "DART_API_KEY",
         "ecos": "ECOS_API_KEY",

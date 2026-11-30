@@ -1,0 +1,38 @@
+{
+ "OutBlock_1": [
+  {
+   "BAS_DD": "20261127",
+   "ISU_CD": "000020",
+   "ISU_NM": "샘플바이오",
+   "MKT_NM": "KOSDAQ",
+   "SECT_TP_NM": "우량기업부",
+   "TDD_CLSPRC": "61200",
+   "CMPPREVDD_PRC": "0",
+   "FLUC_RT": "0.00",
+   "TDD_OPNPRC": "61200",
+   "TDD_HGPRC": "61200",
+   "TDD_LWPRC": "61200",
+   "ACC_TRDVOL": "120000",
+   "ACC_TRDVAL": "7344000000",
+   "MKTCAP": "612000000000",
+   "LIST_SHRS": "10000000"
+  },
+  {
+   "BAS_DD": "20261127",
+   "ISU_CD": "000040",
+   "ISU_NM": "샘플스팩1호",
+   "MKT_NM": "KOSDAQ",
+   "SECT_TP_NM": "SPAC(소속부없음)",
+   "TDD_CLSPRC": "2100",
+   "CMPPREVDD_PRC": "0",
+   "FLUC_RT": "0.00",
+   "TDD_OPNPRC": "2100",
+   "TDD_HGPRC": "2100",
+   "TDD_LWPRC": "2100",
+   "ACC_TRDVOL": "1000",
+   "ACC_TRDVAL": "2100000",
+   "MKTCAP": "21000000000",
+   "LIST_SHRS": "10000000"
+  }
+ ]
+}

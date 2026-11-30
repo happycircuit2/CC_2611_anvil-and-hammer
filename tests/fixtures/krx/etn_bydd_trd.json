@@ -1,0 +1,25 @@
+{
+ "OutBlock_1": [
+  {
+   "BAS_DD": "20261127",
+   "ISU_CD": "900200",
+   "ISU_NM": "샘플 레버리지 WTI원유 선물 ETN",
+   "TDD_CLSPRC": "12000",
+   "CMPPREVDD_PRC": "0",
+   "FLUC_RT": "0",
+   "PER1SECU_INDIC_VAL": "11880",
+   "TDD_OPNPRC": "12000",
+   "TDD_HGPRC": "12000",
+   "TDD_LWPRC": "12000",
+   "ACC_TRDVOL": "100",
+   "ACC_TRDVAL": "1200000000",
+   "MKTCAP": "60000000000",
+   "INDIC_VAL_AMT": "59400000000",
+   "LIST_SHRS": "5000000",
+   "IDX_IND_NM": "S&P GSCI Crude Oil Index ER",
+   "OBJ_STKPRC_IDX": "300",
+   "CMPPREVDD_IDX": "0",
+   "FLUC_RT_IDX": "0"
+  }
+ ]
+}

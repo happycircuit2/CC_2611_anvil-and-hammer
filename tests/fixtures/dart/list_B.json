@@ -1,0 +1,87 @@
+{
+ "list": [
+  {
+   "corp_cls": "K",
+   "corp_code": "90000001",
+   "corp_name": "샘플01",
+   "flr_nm": "샘플01",
+   "rcept_dt": "20261130",
+   "rcept_no": "20261130001638",
+   "report_nm": "주요사항보고서(자기주식취득결정)",
+   "rm": "",
+   "stock_code": "900010"
+  },
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000002",
+   "corp_name": "샘플02",
+   "flr_nm": "샘플02",
+   "rcept_dt": "20261130",
+   "rcept_no": "20261130001433",
+   "report_nm": "주요사항보고서(유상증자결정)",
+   "rm": "",
+   "stock_code": "900020"
+  },
+  {
+   "corp_cls": "K",
+   "corp_code": "90000003",
+   "corp_name": "샘플03",
+   "flr_nm": "샘플03",
+   "rcept_dt": "20261130",
+   "rcept_no": "20261130001542",
+   "report_nm": "[기재정정]주요사항보고서(유상증자결정)",
+   "rm": "",
+   "stock_code": "900030"
+  },
+  {
+   "corp_cls": "K",
+   "corp_code": "90000004",
+   "corp_name": "샘플04",
+   "flr_nm": "샘플04",
+   "rcept_dt": "20261130",
+   "rcept_no": "20261130001736",
+   "report_nm": "주요사항보고서(전환사채권발행결정)",
+   "rm": "",
+   "stock_code": "900040"
+  },
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000006",
+   "corp_name": "샘플06",
+   "flr_nm": "샘플06",
+   "rcept_dt": "20261112",
+   "rcept_no": "20261112000100",
+   "report_nm": "주요사항보고서(무상증자결정)",
+   "rm": "",
+   "stock_code": "900060"
+  },
+  {
+   "corp_cls": "E",
+   "corp_code": "99999999",
+   "corp_name": "샘플99",
+   "flr_nm": "샘플99",
+   "rcept_dt": "20261130",
+   "rcept_no": "20261130009999",
+   "report_nm": "주요사항보고서(자기주식취득결정)",
+   "rm": "",
+   "stock_code": ""
+  },
+  {
+   "corp_cls": "N",
+   "corp_code": "90000007",
+   "corp_name": "샘플07",
+   "flr_nm": "샘플07",
+   "rcept_dt": "20261130",
+   "rcept_no": "20261130001711",
+   "report_nm": "주요사항보고서(유상증자결정)",
+   "rm": "",
+   "stock_code": "900070"
+  }
+ ],
+ "message": "정상",
+ "page_count": 100,
+ "page_no": 1,
+ "status": "000",
+ "total_count": 7,
+ "total_page": 1
+}

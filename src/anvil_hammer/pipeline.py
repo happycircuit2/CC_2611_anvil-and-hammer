@@ -46,9 +46,15 @@ def _todo(phase: str, what: str) -> Stage:
     return stage
 
 
+def _fetch_stage(ctx: RunContext) -> None:
+    from anvil_hammer.data.fetch import fetch_stage  # 순환 import 방지 (fetch → pipeline 타입)
+
+    fetch_stage(ctx)
+
+
 #: 단계 이름 → 구현. 하위 단계(P1~P4)가 구현되면 이 표의 항목을 실제 함수로 교체한다.
 STAGES: dict[str, Stage] = {
-    "fetch": _todo("P1", "데이터 계층 (KRX·DART·ECOS·FRED 어댑터)"),
+    "fetch": _fetch_stage,
     "anvil": _todo("P2", "모루 엔진 (유니버스·관문·점수·내재가치)"),
     "hammer": _todo("P3", "망치 엔진 (매크로 대시보드·국면·가설 카드·사이징)"),
     "portfolio": _todo("P4", "포트폴리오 구성기"),

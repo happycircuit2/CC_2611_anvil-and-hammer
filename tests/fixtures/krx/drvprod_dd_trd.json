@@ -1,0 +1,26 @@
+{
+ "OutBlock_1": [
+  {
+   "BAS_DD": "20261127",
+   "IDX_CLSS": "선물지수",
+   "IDX_NM": "코스피 200 선물지수",
+   "CLSPRC_IDX": "701",
+   "CMPPREVDD_IDX": "0",
+   "FLUC_RT": "0",
+   "OPNPRC_IDX": "1",
+   "HGPRC_IDX": "1",
+   "LWPRC_IDX": "1"
+  },
+  {
+   "BAS_DD": "20261127",
+   "IDX_CLSS": "변동성지수",
+   "IDX_NM": "코스피 200 변동성지수",
+   "CLSPRC_IDX": "24.31",
+   "CMPPREVDD_IDX": "0",
+   "FLUC_RT": "0",
+   "OPNPRC_IDX": "1",
+   "HGPRC_IDX": "1",
+   "LWPRC_IDX": "1"
+  }
+ ]
+}

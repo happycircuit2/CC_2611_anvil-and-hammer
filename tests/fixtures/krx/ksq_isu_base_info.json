@@ -1,0 +1,46 @@
+{
+ "OutBlock_1": [
+  {
+   "ISU_CD": "KR7000020003",
+   "ISU_SRT_CD": "000020",
+   "ISU_NM": "샘플바이오보통주",
+   "ISU_ABBRV": "샘플바이오",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "20150301",
+   "MKT_TP_NM": "KOSDAQ",
+   "SECUGRP_NM": "주권",
+   "SECT_TP_NM": "우량기업부",
+   "KIND_STKCERT_TP_NM": "보통주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  },
+  {
+   "ISU_CD": "KR7000040003",
+   "ISU_SRT_CD": "000040",
+   "ISU_NM": "샘플스팩1호보통주",
+   "ISU_ABBRV": "샘플스팩1호",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "20250101",
+   "MKT_TP_NM": "KOSDAQ",
+   "SECUGRP_NM": "주권",
+   "SECT_TP_NM": "SPAC(소속부없음)",
+   "KIND_STKCERT_TP_NM": "보통주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  },
+  {
+   "ISU_CD": "KR7000060003",
+   "ISU_SRT_CD": "000060",
+   "ISU_NM": "샘플관리보통주",
+   "ISU_ABBRV": "샘플관리",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "20090101",
+   "MKT_TP_NM": "KOSDAQ",
+   "SECUGRP_NM": "주권",
+   "SECT_TP_NM": "관리종목(소속부없음)",
+   "KIND_STKCERT_TP_NM": "보통주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  }
+ ]
+}

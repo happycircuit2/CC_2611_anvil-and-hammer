@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<result>
+    <list>
+        <corp_code>00000001</corp_code>
+        <corp_name>샘플전자</corp_name>
+        <corp_eng_name>SAMPLE ELECTRONICS</corp_eng_name>
+        <stock_code>000010</stock_code>
+        <modify_date>20251201</modify_date>
+    </list>
+    <list>
+        <corp_code>00000002</corp_code>
+        <corp_name>샘플바이오</corp_name>
+        <corp_eng_name>SAMPLE BIO</corp_eng_name>
+        <stock_code>000020</stock_code>
+        <modify_date>20240101</modify_date>
+    </list>
+    <list>
+        <corp_code>00000003</corp_code>
+        <corp_name>비상장샘플</corp_name>
+        <corp_eng_name>UNLISTED</corp_eng_name>
+        <stock_code> </stock_code>
+        <modify_date>20170630</modify_date>
+    </list>
+</result>

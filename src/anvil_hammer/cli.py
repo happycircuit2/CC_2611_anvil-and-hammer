@@ -17,6 +17,7 @@ from collections.abc import Sequence
 
 from anvil_hammer import __version__
 from anvil_hammer.config import load_config
+from anvil_hammer.data.http import install_log_redaction
 from anvil_hammer.errors import ConfigError, DataUnavailable, MissingCredentialError
 from anvil_hammer.pipeline import build_context, run
 from anvil_hammer.utils.dates import parse_asof
@@ -52,12 +53,30 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _print_fetch_summary(summary: dict | None) -> None:
+    if not summary:
+        return
+    for name, info in summary["datasets"].items():
+        if info["status"] == "unavailable":
+            print(f"  {name:<13} 결측 — 모든 원천 실패 (보고서에 '—' 표시)")
+            continue
+        src = info.get("source") or ",".join(
+            sorted({g.get("source", "") for g in info.get("groups", {}).values()} - {""})
+        )
+        extra = ""
+        if info.get("series_missing"):
+            extra = f" · 결측 지표 {len(info['series_missing'])}개"
+        fb = " (대체 원천)" if info.get("used_fallback") else ""
+        print(f"  {name:<13} {info['status']:<7} {info['rows']:>8}행 · {src}{fb}{extra}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
     )
+    install_log_redaction()  # 로그에 API 키가 섞이지 않게 (DART·ECOS·FRED 는 키가 URL 에 있음)
     try:
         asof = parse_asof(args.asof)
     except ValueError as exc:
@@ -76,6 +95,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         result = run(args.command, ctx)
+    except ConfigError as exc:
+        print(f"설정 오류: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
     except (DataUnavailable, MissingCredentialError) as exc:
         print(f"데이터 오류: {exc}", file=sys.stderr)
         return EXIT_DATA
@@ -83,6 +105,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"기준일 {asof} · 주기 {cadence} · 전면 재심사 {'예' if ctx.full_rescreen else '아니오'}")
     print(f"출력 폴더: {result.output_dir}")
     print(f"완료 단계: {', '.join(result.completed) or '없음'}")
+    _print_fetch_summary(ctx.artifacts.get("fetch"))
     if not result.ok:
         print(f"중단: {result.message}", file=sys.stderr)
         return EXIT_PENDING

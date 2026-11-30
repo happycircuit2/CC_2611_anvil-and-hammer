@@ -1,0 +1,49 @@
+{
+ "resultCode": "success",
+ "result": {
+  "etfItemList": [
+   {
+    "itemcode": "900100",
+    "etfTabCode": 1,
+    "itemname": "샘플 200",
+    "nowVal": 81665,
+    "risefall": "2",
+    "changeVal": 4960,
+    "changeRate": 6.47,
+    "nav": 82169.0,
+    "threeMonthEarnRate": -29.6162,
+    "quant": 17647698,
+    "amonut": 1413991,
+    "marketSum": 212451
+   },
+   {
+    "itemcode": "901100",
+    "etfTabCode": 4,
+    "itemname": "샘플 200선물인버스2X",
+    "nowVal": 24185,
+    "risefall": "5",
+    "changeVal": -80,
+    "changeRate": -0.33,
+    "nav": 24044.0,
+    "threeMonthEarnRate": -7.7494,
+    "quant": 22678310,
+    "amonut": 551074,
+    "marketSum": 205077
+   },
+   {
+    "itemcode": "902100",
+    "etfTabCode": 7,
+    "itemname": "샘플 미국S&P500(H)",
+    "nowVal": 106335,
+    "risefall": "2",
+    "changeVal": 15,
+    "changeRate": 0.01,
+    "nav": 106338.0,
+    "threeMonthEarnRate": 0.9255,
+    "quant": 761208,
+    "amonut": 80944,
+    "marketSum": 123822
+   }
+  ]
+ }
+}

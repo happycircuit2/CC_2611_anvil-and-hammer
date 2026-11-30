@@ -1,0 +1,55 @@
+{
+ "OutBlock_1": [
+  {
+   "BAS_DD": "20261127",
+   "ISU_CD": "000010",
+   "ISU_NM": "샘플전자",
+   "MKT_NM": "KOSPI",
+   "SECT_TP_NM": "-",
+   "TDD_CLSPRC": "178500",
+   "CMPPREVDD_PRC": "0",
+   "FLUC_RT": "0.00",
+   "TDD_OPNPRC": "178500",
+   "TDD_HGPRC": "178500",
+   "TDD_LWPRC": "178500",
+   "ACC_TRDVOL": "11999606",
+   "ACC_TRDVAL": "2107412906800",
+   "MKTCAP": "1043560731528000",
+   "LIST_SHRS": "5846278608"
+  },
+  {
+   "BAS_DD": "20261127",
+   "ISU_CD": "000015",
+   "ISU_NM": "샘플전자우",
+   "MKT_NM": "KOSPI",
+   "SECT_TP_NM": "-",
+   "TDD_CLSPRC": "144500",
+   "CMPPREVDD_PRC": "0",
+   "FLUC_RT": "0.00",
+   "TDD_OPNPRC": "144500",
+   "TDD_HGPRC": "144500",
+   "TDD_LWPRC": "144500",
+   "ACC_TRDVOL": "3007439",
+   "ACC_TRDVAL": "425975632350",
+   "MKTCAP": "115942638833500",
+   "LIST_SHRS": "802371203"
+  },
+  {
+   "BAS_DD": "20261127",
+   "ISU_CD": "000030",
+   "ISU_NM": "샘플정지",
+   "MKT_NM": "KOSPI",
+   "SECT_TP_NM": "-",
+   "TDD_CLSPRC": "5000",
+   "CMPPREVDD_PRC": "0",
+   "FLUC_RT": "0.00",
+   "TDD_OPNPRC": "0",
+   "TDD_HGPRC": "5000",
+   "TDD_LWPRC": "5000",
+   "ACC_TRDVOL": "0",
+   "ACC_TRDVAL": "0",
+   "MKTCAP": "50000000000",
+   "LIST_SHRS": "10000000"
+  }
+ ]
+}

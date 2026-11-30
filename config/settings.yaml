@@ -54,7 +54,25 @@ paths:
   cache: "data/cache"
   theses: "theses"
   qualitative: "qualitative"
+  manual: "data/manual"           # 수동 CSV (신용융자잔고·투자자예탁금 등, data/manual/README.md)
   holdings: null                  # 예: "holdings.csv" (선택)
+
+fetch:                            # 데이터 수집 범위 (P1, docs/data_sources.md)
+  price_lookback_days: 20         # 최근 거래일 수 (20일 평균 거래대금)
+  price_anchor_years: 5           # asof−k년 시점 시총·주식수 (M1·M2)
+  fundamentals_years: 6           # 연간 재무 연수 (사업보고서 비교기 포함 → 3년 간격 호출)
+  include_quarterly: true         # 최신 분기보고서 + 전년 동기
+  corp_actions_lookback_months: 12
+  macro_history_years: 12         # Z-점수 10년 + YoY 여유
+  krx_index_lookback_days: 260    # 200일선 계산용
+  max_tickers: null               # 점검용 종목 수 제한 (null = 전체)
+  priority: {}                    # 예: { prices: [fdr_cache, krx_openapi] } — 원천 순서 재정의
+  http:
+    timeout_sec: 30
+    max_retries: 3                # 지수 백오프 1·2·4초
+    backoff_sec: 1.0
+    workers: 4                    # DART 재무·공시 동시 요청 수 (원천 간 최소 간격은 지킴)
+    min_interval_sec: { krx: 0.05, dart: 0.1, ecos: 0.05, fred: 0.5, fdr_cache: 0.0, naver: 0.2 }
 
 api_keys_env: { dart: DART_API_KEY, ecos: ECOS_API_KEY, fred: FRED_API_KEY, krx: KRX_API_KEY }
 

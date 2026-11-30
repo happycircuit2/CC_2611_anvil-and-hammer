@@ -1,0 +1,27 @@
+{
+ "list": [
+  {
+   "bfic_tisstk_estk": "649,974",
+   "bfic_tisstk_ostk": "341,356,672",
+   "corp_cls": "Y",
+   "corp_code": "90000002",
+   "corp_name": "샘플02",
+   "fdpp_bsninh": "-",
+   "fdpp_dtrp": "-",
+   "fdpp_etc": "38,032,505,280",
+   "fdpp_fclt": "-",
+   "fdpp_ocsa": "-",
+   "fdpp_op": "-",
+   "fv_ps": "500",
+   "ic_mthn": "제3자배정증자",
+   "nstk_estk_cnt": "-",
+   "nstk_ostk_cnt": "16,464,288",
+   "rcept_no": "20261130001433",
+   "ssl_at": "N",
+   "ssl_bgd": "-",
+   "ssl_edd": "-"
+  }
+ ],
+ "message": "정상",
+ "status": "000"
+}
