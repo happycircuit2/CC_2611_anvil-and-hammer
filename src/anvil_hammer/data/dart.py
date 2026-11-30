@@ -192,6 +192,7 @@ FIELD_RULES: dict[str, FieldRule] = {
     ),
     "equity_total": FieldRule(("BS",), ("ifrs-full_Equity",), ("자본총계",)),
     "equity_owners": FieldRule(("BS",), ("ifrs-full_EquityAttributableToOwnersOfParent",)),
+    "issued_capital": FieldRule(("BS",), ("ifrs-full_IssuedCapital",), ("자본금",)),
     "total_assets": FieldRule(("BS",), ("ifrs-full_Assets",), ("자산총계",)),
     "cash": FieldRule(("BS",), ("ifrs-full_CashAndCashEquivalents",), ("현금및현금성자산",)),
     "ocf": FieldRule(
@@ -321,6 +322,21 @@ def _debt(items: Sequence[dict[str, Any]], period: str) -> float:
     return float("nan") if has_rows else 0.0
 
 
+def _owners_equity(v: dict[str, float]) -> float:
+    """지배기업 소유주지분. 없으면 자본총계.
+
+    일부 회사는 '납입자본'(= 자본금) 행에 `EquityAttributableToOwnersOfParent` 태그를 잘못 붙이고
+    자본총계는 표준계정 없이 둔다(실제 사례: 2022 사업보고서). 소유주지분이 자본금과 같고 자본총계가
+    그보다 크면 잘못된 태그로 보고 자본총계를 쓴다 (P2 실데이터 검증에서 발견).
+    """
+    owners, total, issued = v["equity_owners"], v["equity_total"], v["issued_capital"]
+    if math.isnan(owners):
+        return total
+    if not math.isnan(issued) and owners == issued and not math.isnan(total) and total > owners:
+        return total
+    return owners
+
+
 def normalize_statement(
     items: Sequence[dict[str, Any]],
     ticker: str,
@@ -347,6 +363,7 @@ def normalize_statement(
         if all(math.isnan(x) for x in v.values()):
             continue  # 이 기간 값이 응답에 없음 (예: 신규 상장사의 전전기)
         dep = [x for x in (v["depreciation"], v["amortisation"]) if not math.isnan(x)]
+        equity = _owners_equity(v)
         interest = v["interest_expense"]
         src = "is"
         if math.isnan(interest) and not math.isnan(v["interest_paid"]):
@@ -363,9 +380,7 @@ def normalize_statement(
                 "net_income": v["net_income_owners"]
                 if not math.isnan(v["net_income_owners"])
                 else v["net_income_total"],
-                "equity": v["equity_owners"]
-                if not math.isnan(v["equity_owners"])
-                else v["equity_total"],
+                "equity": equity,
                 "total_assets": v["total_assets"],
                 "total_debt": _debt(items, period),
                 "cash": v["cash"],
@@ -484,6 +499,8 @@ class DartFundamentals(DataSource):
             tickers = tickers[: cfg.max_tickers]
         plan = report_plan(asof, cfg.fundamentals_years, cfg.include_quarterly)
 
+        planned = set(plan)
+
         def one(t: str) -> tuple[list[dict[str, Any]], list[str]]:
             corp = by_ticker[t]
             out: list[dict[str, Any]] = []
@@ -495,6 +512,16 @@ class DartFundamentals(DataSource):
                     items, fs_div = self._statement(api, corp, year, rc, asof)
                     if not items and (year, rc) == plan[0]:
                         todo.insert(0, (year - 1, rc))  # 최신 사업보고서 미제출 → 비교기 공백 방지
+                    elif (
+                        not items
+                        and rc == "11011"
+                        and (year, rc) in planned
+                        and (year + 1, rc) not in planned
+                        and year + 1 < plan[0][0]
+                    ):
+                        # 과거 사업보고서가 비면(예: 금융업은 전체 재무제표 API 가 FY2023 보고서부터)
+                        # 한 해 뒤 보고서로 대신한다 — 그 보고서의 전기·전전기가 공백 두 해를 채운다.
+                        todo.insert(0, (year + 1, rc))
                     out.extend(normalize_statement(items, t, corp, year, rc, fs_div))
                 except DartFatal:
                     raise

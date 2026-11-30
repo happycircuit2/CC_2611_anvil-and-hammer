@@ -23,12 +23,15 @@ def test_run_stops_at_unimplemented_stage(project: Path, capsys):
     code = main(["--root", str(project), "run", "--asof", "2026-11-30"])
     assert code == EXIT_PENDING
     captured = capsys.readouterr()
-    assert "P2" in captured.err  # fetch(P1)는 키·네트워크 없이도 결측으로 끝나고 anvil 에서 멈춤
+    assert "아직 구현되지 않았습니다" in captured.err
     assert "결측" in captured.out
     snap = json.loads((project / "output/2026-11/snapshot.json").read_text(encoding="utf-8"))
-    assert snap["completed_stages"] == ["fetch"]
-    assert snap["pending_stage"] == "anvil"
+    # fetch(P1)는 키·네트워크 없이도 결측으로 끝나고, anvil(P2)은 필수 데이터 결측을 기록한 뒤 계속
+    assert snap["completed_stages"][:2] == ["fetch", "anvil"]
+    assert snap["pending_stage"] not in (None, "fetch", "anvil")
     assert set(snap["artifacts"]["fetch"]["unavailable"]) >= {"prices", "fundamentals"}
+    assert snap["artifacts"]["anvil"]["status"] == "unavailable"
+    assert (project / "output/2026-11/tables/anvil_candidates.csv").exists()
     assert snap["issue"] == "2026-12"
     assert snap["full_rescreen"] is True  # 12월호 = 분기 재심사 호
 

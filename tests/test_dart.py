@@ -280,3 +280,50 @@ def test_debt_missing_vs_debt_free():
     assert pd.isna(
         dart._debt([assets, {**loan, "thstrm_amount": ""}], "thstrm")
     )  # 행은 있는데 값이 빔
+
+
+def test_older_annual_missing_steps_forward_one_year(tmp_path, keyed):
+    """금융업처럼 과거(FY2022) 사업보고서가 비면 FY2023 보고서로 2021~2023 을 채운다 (P2 실데이터)."""
+
+    def handler(url, params, headers):
+        if url.endswith("fnlttSinglAcntAll.json") and params["reprt_code"] == "11011":
+            if params["bsns_year"] == "2025" and params["fs_div"] == "CFS":
+                return ok(annual("20260310000001"))
+            if params["bsns_year"] == "2023" and params["fs_div"] == "CFS":
+                return ok(annual("20240312000001"))
+            return ok(NODATA)
+        return dart_handler(url, params, headers)
+
+    s = FakeSession([("opendart", handler)])
+    df = dart.DartFundamentals(env_for(tmp_path, s)).fetch(ASOF, tickers=["000010"])
+    years = [
+        (c["params"]["bsns_year"], c["params"]["fs_div"])
+        for c in s.calls
+        if c["url"].endswith("fnlttSinglAcntAll.json") and c["params"]["reprt_code"] == "11011"
+    ]
+    assert years == [
+        ("2025", "CFS"),
+        ("2022", "CFS"),
+        ("2022", "OFS"),
+        ("2023", "CFS"),
+    ]  # 한 해만 앞으로 (2024 보고서는 2023·2025 로 이미 덮임)
+    annual_rows = df[df["fiscal_q"] == 4]
+    assert sorted(annual_rows["fiscal_year"].unique()) == [2021, 2022, 2023, 2024, 2025]
+
+
+def test_owners_equity_mistagged_as_paid_in_capital_uses_total():
+    """'납입자본' 행에 소유주지분 태그가 붙고 자본총계는 표준계정 미사용인 실제 사례."""
+    items = [
+        {"sj_div": "BS", "account_id": "ifrs-full_EquityAttributableToOwnersOfParent",
+         "account_nm": "납입자본", "thstrm_amount": "117012205000", "rcept_no": "20230320000001"},
+        {"sj_div": "BS", "account_id": "ifrs-full_IssuedCapital", "account_nm": "자본금",
+         "thstrm_amount": "117012205000", "rcept_no": "20230320000001"},
+        {"sj_div": "BS", "account_id": "-표준계정코드 미사용-", "account_nm": "자본총계",
+         "thstrm_amount": "6367230872000", "rcept_no": "20230320000001"},
+    ]  # fmt: skip
+    rows = dart.normalize_statement(items, "000010", "00000001", 2022, "11014", "CFS")
+    assert rows[0]["equity"] == 6367230872000.0
+    # 정상 태그(소유주지분 ≠ 자본금)면 소유주지분을 그대로 쓴다
+    items[0]["thstrm_amount"] = "5000000000000"
+    rows = dart.normalize_statement(items, "000010", "00000001", 2022, "11014", "CFS")
+    assert rows[0]["equity"] == 5000000000000.0

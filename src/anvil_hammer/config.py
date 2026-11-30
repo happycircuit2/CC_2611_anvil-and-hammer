@@ -201,11 +201,45 @@ class AnvilWeights(_Strict):
         return self
 
 
+class AnvilMetricRules(_Strict):
+    """지표 계산 가정 (P2, §4.2). 보고서 부록에 그대로 싣는다."""
+
+    nopat_tax_rate: float = Field(0.22, ge=0, lt=1)  # Q3 NOPAT = 영업이익 × (1 − t)
+    min_years: int = Field(3, ge=2)  # 연도별 비율의 평균·표준편차에 필요한 최소 연수 (Q3·Q4·Q5)
+
+
+class AnvilScoringRules(_Strict):
+    sector_min_group: int = Field(5, ge=1)  # 업종 중립 백분위 최소 종목 수 (미만이면 트랙 전체)
+
+
+class ScenarioShift(_Strict):
+    g_shift: float = 0.0  # 기준 시나리오 성장률 g 에 더하는 값
+    r_shift: float = 0.0  # 기준 시나리오 할인율 r 에 더하는 값
+
+
+class ValuationScenarios(_Strict):
+    """§4.5 비관/기준/낙관 3 시나리오. 기준은 settings.anvil.valuation 값 그대로."""
+
+    bear: ScenarioShift = ScenarioShift(g_shift=-0.03, r_shift=0.01)
+    bull: ScenarioShift = ScenarioShift(g_shift=0.02, r_shift=-0.01)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ValuationScenarios:
+        if not (self.bear.g_shift <= 0 <= self.bull.g_shift):
+            raise ValueError("bear.g_shift ≤ 0 ≤ bull.g_shift 이어야 한다")
+        if not (self.bull.r_shift <= 0 <= self.bear.r_shift):
+            raise ValueError("bull.r_shift ≤ 0 ≤ bear.r_shift 이어야 한다")
+        return self
+
+
 class AnvilRules(_Strict):
     gates: AnvilGates = AnvilGates()
     financial_gates: FinancialGates = FinancialGates()
     weights: AnvilWeights = AnvilWeights()
     metric_groups: dict[str, list[str]]
+    metrics: AnvilMetricRules = AnvilMetricRules()
+    scoring: AnvilScoringRules = AnvilScoringRules()
+    valuation_scenarios: ValuationScenarios = ValuationScenarios()
 
     @model_validator(mode="after")
     def _groups_match_weights(self) -> AnvilRules:

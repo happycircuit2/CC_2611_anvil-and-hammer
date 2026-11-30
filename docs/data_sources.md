@@ -57,7 +57,7 @@ Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지
 | API | 용도 |
 |---|---|
 | `corpCode.xml` | 고유번호 ZIP(약 3.6MB). 컨테이너에서 약 4분 걸려 raw 캐시를 먼저 본다 |
-| `fnlttSinglAcntAll.json` (`fs_div=CFS`, 없으면 `OFS`) | 전체 재무제표. 사업보고서는 당기·전기·전전기 → **3년 간격 호출**로 6년 확보 |
+| `fnlttSinglAcntAll.json` (`fs_div=CFS`, 없으면 `OFS`) | 전체 재무제표. 사업보고서는 당기·전기·전전기 → **3년 간격 호출**로 6년 확보. 과거 보고서가 비면(금융업은 FY2023 보고서부터 응답) 한 해 뒤 보고서로 대신 (P2) |
 | `list.json` (`pblntf_ty=B`, `I`) | 주요사항보고·거래소공시 검색 (corp_code 없이 월 단위 창) |
 | `tsstkAqDecsn.json` | 자기주식 취득 결정 (주식수·금액) |
 | `piicDecsn.json` | 유상증자 결정 (신주 수·자금조달액) |
@@ -68,6 +68,8 @@ Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지
   `total_debt` = 차입금·사채 합(리스부채 제외), `interest_expense` 는 이자비용이 없으면 현금흐름표 "이자의 지급"
   (`interest_expense_src = cf_paid`). 감가상각비는 현금흐름표에 따로 없는 회사가 많아 결측이 흔하다.
   `shares_out` 은 재무제표에 없어 결측 → `prices.shares`(KRX 상장주식수) 사용.
+- 소유주지분 태그(`EquityAttributableToOwnersOfParent`)가 자본금과 같은 값이면 '납입자본' 행에 잘못 붙은 태그로 보고
+  자본총계를 쓴다 (P2 실데이터 검증에서 발견).
 - 흐름 값은 연초 누적(YTD, `flow_basis = ytd`).
 - 공시 분류(`dart.CATEGORY_RULES`): 자기주식취득결정→buyback, 자기주식취득신탁계약체결결정→buyback,
   주식소각결정→cancel, 유상증자결정→issue, 무상증자결정·주식분할결정→split, 현금ㆍ현물배당결정→dividend,
