@@ -347,3 +347,19 @@ def test_vkospi_failure_keeps_kospi_series(tmp_path, keyed):
     df = krx.KrxOpenApiIndexMacro(env).fetch(ASOF, series=["kospi", "vkospi"])
     assert set(df["series_id"]) == {"kospi"}
     assert any("vkospi" in n and "Unauthorized API Call" in n for n in df.attrs["notes"])
+
+
+def test_anchor_inside_lookback_window_is_not_duplicated(tmp_path, session, keyed):
+    """기준점(1년 전)이 최근 조회 창 안에 들면 행을 다시 붙이지 않는다 (기본키 중복 → SchemaError 방지)."""
+    from anvil_hammer.config import FetchConfig
+
+    env = make_env(
+        tmp_path, session, fetch=FetchConfig(price_lookback_days=3, price_anchor_years=1)
+    )
+    df = krx.KrxOpenApiPrices(env).fetch(date(2026, 11, 28))  # 1년 전 = 2025-11-28 은 창 밖
+    assert df.loc[df["anchor_years"] == 1, "date"].unique().tolist() == [pd.Timestamp("2025-11-28")]
+    df2 = krx.KrxOpenApiPrices(env).fetch(date(2026, 11, 28), lookback=600)  # 창이 기준점을 포함
+    assert not df2.duplicated(["date", "ticker"]).any()
+    anchor_rows = df2[df2["anchor_years"] == 1]
+    assert set(anchor_rows["date"]) == {pd.Timestamp("2025-11-28")}
+    assert not anchor_rows["is_anchor"].any()  # 창 안의 행으로 남는다

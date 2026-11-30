@@ -280,3 +280,42 @@ def test_debt_missing_vs_debt_free():
     assert pd.isna(
         dart._debt([assets, {**loan, "thstrm_amount": ""}], "thstrm")
     )  # 행은 있는데 값이 빔
+
+
+def test_combined_dep_amort_is_not_double_counted():
+    items = [
+        {
+            "sj_div": "IS",
+            "account_id": "ifrs-full_Revenue",
+            "account_nm": "매출액",
+            "thstrm_amount": "1000",
+            "rcept_no": "20260310000001",
+        },
+        {
+            "sj_div": "CF",
+            "account_id": "ifrs-full_AdjustmentsForDepreciationAndAmortisationExpense",
+            "account_nm": "감가상각비와무형자산상각비",
+            "thstrm_amount": "100",
+        },
+        {
+            "sj_div": "CF",
+            "account_id": "ifrs-full_AdjustmentsForAmortisationExpense",
+            "account_nm": "무형자산상각비",
+            "thstrm_amount": "20",
+        },
+    ]
+    row = dart.normalize_statement(items, "000010", "c", 2025, "11013", "CFS")[0]
+    assert row["dep_amort"] == 100
+    split = [
+        items[0],
+        {
+            **items[1],
+            "account_id": "ifrs-full_AdjustmentsForDepreciationExpense",
+            "account_nm": "감가상각비",
+            "thstrm_amount": "80",
+        },
+        items[2],
+    ]
+    assert (
+        dart.normalize_statement(split, "000010", "c", 2025, "11013", "CFS")[0]["dep_amort"] == 100
+    )
