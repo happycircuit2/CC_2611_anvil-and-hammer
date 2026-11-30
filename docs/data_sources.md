@@ -48,7 +48,7 @@ openapi.krx.co.kr 「개발 명세서」 페이지에 내장된 서비스 정의
 | `etp/etf_bydd_trd` | ETF 일별 | NAV, INVSTASST_NETASST_TOTAMT(순자산총액), IDX_IND_NM(기초지수) |
 | `etp/etn_bydd_trd` | ETN 일별 | PER1SECU_INDIC_VAL(지표가치), INDIC_VAL_AMT, IDX_IND_NM |
 | `idx/kospi_dd_trd` | KOSPI 시리즈 지수 | IDX_NM(`코스피`), CLSPRC_IDX |
-| `idx/drvprod_dd_trd` | 파생상품지수 | `코스피 200 변동성지수` = VKOSPI |
+| `idx/drvprod_dd_trd` | 파생상품지수 | `코스피 200 변동성지수` = VKOSPI (별도 이용신청 필요 — 미승인 시 401 `Unauthorized API Call`) |
 
 Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지수 PER/PBR, 투자경고·위험 종목. 관리종목·투자주의환기·SPAC 은 소속부(SECT_TP_NM)로, 거래정지는 기준일 거래량 0 으로 추정한다.
 
@@ -137,7 +137,7 @@ Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지
 | opendart.fss.or.kr | 접속됨 — 키로 실제 호출 확인 (corpCode.xml 은 약 4분 소요) |
 | ecos.bok.or.kr | 접속됨 — 키로 12개 지표 실제 호출 확인 |
 | api.stlouisfed.org / fred.stlouisfed.org | 접속됨 — API(빈티지)·CSV 모두 확인 |
-| data-dbg.krx.co.kr (KRX Open API) | 접속됨 — **키 없음**(`Unauthorized Key` 401), 실제 응답은 미확인 |
+| data-dbg.krx.co.kr (KRX Open API) | 접속됨 — 키로 실제 호출 확인 (2026-11-27 기준 유가 935·코스닥 1,836·ETF 1,191·ETN 360행, 종목기본정보·KOSPI 지수 포함). **파생상품지수(`idx/drvprod_dd_trd`, VKOSPI)는 `401 Unauthorized API Call`** — 서비스별 이용신청 필요, 실패해도 KOSPI 시리즈는 유지 |
 | raw.githubusercontent.com (FDR 캐시) | 접속됨 — 최근 약 1년치 일자별 파일만 있음(2025-12 이전 404) |
 | data.krx.co.kr (pykrx) | 접속되나 **로그인 없으면 빈 응답** (pykrx 1.2: `KRX_ID`/`KRX_PW` 필요) |
 | finance.naver.com | 접속됨 (ETF 목록) |

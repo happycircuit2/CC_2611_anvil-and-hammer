@@ -422,13 +422,20 @@ class KrxOpenApiIndexMacro(DataSource):
         n = self.env.fetch.krx_index_lookback_days
         kospi: dict[date, float] = {}
         vk: dict[date, float] = {}
+        vk_error = ""
         try:
             for d, rows in self.api.trading_days(KOSPI_IDX, asof, n, asof):
                 for r in rows:
                     if str(r["IDX_NM"]).strip() == "코스피":
                         kospi[d] = float(to_number(pd.Series([r["CLSPRC_IDX"]])).iloc[0])
-                if "vkospi" in wanted:
-                    for r in self.api.rows(DRV_IDX, d, asof):
+                if "vkospi" in wanted and not vk_error:
+                    # 파생상품지수는 별도 서비스 이용신청이 필요하다. 실패해도 KOSPI 시리즈는 살린다.
+                    try:
+                        drv = self.api.rows(DRV_IDX, d, asof)
+                    except DataSourceError as exc:
+                        vk_error = exc.reason
+                        continue
+                    for r in drv:
                         nm = str(r["IDX_NM"]).replace(" ", "")
                         if "변동성지수" in nm and "200" in nm:
                             vk[d] = float(to_number(pd.Series([r["CLSPRC_IDX"]])).iloc[0])
@@ -447,7 +454,10 @@ class KrxOpenApiIndexMacro(DataSource):
             s = pd.Series(vk).sort_index()
             s.index = pd.to_datetime(s.index)
             parts.append(mu.series_frame(s, "vkospi", self.name, "pt", asof))
-        return mu.frame(r for p in parts for r in p.itertuples(index=False, name=None))
+        df = mu.frame(r for p in parts for r in p.itertuples(index=False, name=None))
+        if vk_error:
+            add_note(df, f"vkospi: 파생상품지수 조회 실패 ({vk_error})")
+        return df
 
 
 def leveraged_share(days: list[tuple[date, list[dict[str, Any]]]]) -> pd.Series:

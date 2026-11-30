@@ -89,3 +89,15 @@ def test_krx_openapi_live(tmp_path):
 def test_fdr_cache_live(tmp_path):
     df = krx.FdrCachePrices(env(tmp_path, price_lookback_days=1, price_anchor_years=0)).fetch(ASOF)
     assert len(df) > 2000
+
+
+def test_krx_openapi_listings_etp_index_live(tmp_path):
+    need("KRX_API_KEY")
+    e = env(tmp_path, price_lookback_days=1, krx_index_lookback_days=1)
+    lst = krx.KrxOpenApiListings(e).fetch(ASOF)
+    assert set(lst["market"]) == {"KOSPI", "KOSDAQ"} and len(lst) > 2000
+    etp = krx.KrxOpenApiEtp(e).fetch(ASOF)
+    assert set(etp["type"]) == {"ETF", "ETN"}
+    idx = krx.KrxOpenApiIndexMacro(e).fetch(ASOF, series=["kospi", "vkospi"])
+    assert "kospi" in set(idx["series_id"])  # vkospi 는 파생상품지수 이용신청이 있어야 함
+    _no_key_in(tmp_path, "KRX_API_KEY")
