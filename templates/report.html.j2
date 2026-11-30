@@ -226,7 +226,7 @@
     {% set ev = r.evidence %}
     {% if ev %}
     <p class="small ev"><b>근거(자동 수집·판정 아님)</b>
-      {% if ev.business_report_url %}<a href="{{ ev.business_report_url }}">사업의 내용(DART 사업보고서 {{ ev.business_report_fy | text }}년)</a>{% else %}사업보고서 링크 —{% endif %}
+      {% if ev.business_report_url %}<a href="{{ ev.business_report_url }}">사업의 내용(DART 사업보고서 {{ ev.business_report_fy | num(0) }}년)</a>{% else %}사업보고서 링크 —{% endif %}
       · 최대주주 {{ ev.holder_trend | text }}{% if ev.holder_total_ratio is not none %} (특수관계인 합계 {{ ev.holder_total_ratio | num(1) }}%){% endif %}
       · 자사주 취득 {{ ev.buyback_count | num(0) }}건·소각 {{ ev.cancel_count | num(0) }}건
       · 밸류업 공시 {{ ('있음 (' ~ ev.value_up_date ~ ')') if ev.value_up in (true, 'True') else '확인되지 않음' }}
@@ -312,6 +312,7 @@
   {% else %}
   <p class="na">보유 내역 파일(settings.paths.holdings)이 설정되지 않아 보유 종목은 점검하지 않았습니다 (—). 형식은 docs/holdings.md.</p>
   {% endif %}
+  <div class="keep">
   <h3>활성 가설 반증·손절 경고</h3>
   {% if s8.alerts %}
   <table>
@@ -319,6 +320,7 @@
     {% for a in s8.alerts %}<tr><td>{{ a.id }}<br><span class="small">{{ a.title | text }}</span></td><td><span class="tag {{ 'warn' if a.level == 'warn' else '' }}">{{ a.kind }}</span></td><td class="small">{{ a.detail | text }}</td><td>{{ a.suggestion | text }}</td></tr>{% endfor %}
   </table>
   {% else %}<p class="na">반증 조건 충족·손절선 도달·근접한 활성 가설이 없습니다.</p>{% endif %}
+  </div>
   <p class="src">기준일 {{ asof_text }} · 출처: 사용자 보유 내역, 모루 관문 결과, qualitative/*.yaml 의 sell_triggers, 가설 카드 반증·손절 규칙 (사양서 §4.7).</p>
 </section>
 

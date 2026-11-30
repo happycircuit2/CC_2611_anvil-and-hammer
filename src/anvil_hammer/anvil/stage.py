@@ -513,6 +513,7 @@ def anvil_stage(ctx: RunContext) -> None:
         _write(empty, UNIVERSE_COLUMNS, tables / TABLES["universe"])
         _write(empty, metric_table_columns(empty), tables / TABLES["metrics"])
         _write(empty, evidence_mod.EVIDENCE_COLUMNS, ctx.output_dir / evidence_mod.EVIDENCE_TABLE)
+        evidence_mod.write_drafts(ctx.output_dir, empty, [], {}, ctx.asof)  # 이전 실행의 초안 정리
         s = cfg.settings
         if s.paths.holdings and s.report.include_holdings_review:
             # 이전 실행의 보유 점검 표가 남아 빈 후보 표와 어긋나지 않게 헤더만 다시 쓴다
@@ -550,8 +551,12 @@ def anvil_stage(ctx: RunContext) -> None:
             "items": review[["ticker", "name", "gate_status", "flags"]].to_dict("records"),
         }
     names = res.universe.set_index("ticker")["name"].to_dict()
-    ev_info = evidence_mod.evidence_stage(ctx, res.candidates, names, held, data, reviews)
-    paths["evidence"] = ev_info["table"]
+    try:  # 근거 수집은 보조 단계 — 실패해도 스크리닝 결과는 남긴다
+        ev_info = evidence_mod.evidence_stage(ctx, res.candidates, names, held, data, reviews)
+        paths["evidence"] = ev_info["table"]
+    except Exception as exc:  # noqa: BLE001
+        log.exception("정성 근거 수집 실패 — 건너뜀")
+        ev_info = {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
     ctx.artifacts["anvil"] = _jsonable(
         {
             **base,

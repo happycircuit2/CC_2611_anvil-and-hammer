@@ -309,12 +309,15 @@ def load_holders(ctx: RunContext, tickers: list[str]) -> tuple[pd.DataFrame | No
         return None, {"status": "unavailable", "attempts": [f"{s}: {r}" for s, r in exc.attempts]}
     df = res.data
     if env.cache is not None and res.source != "cache":
-        prev = env.cache.latest_before("holders", ctx.asof)
-        if prev is not None:
-            df = pd.concat([prev[1], df], ignore_index=True).drop_duplicates(
-                ["ticker", "fiscal_year"], keep="last"
-            )
-            df = df.sort_values(["ticker", "fiscal_year"], kind="mergesort").reset_index(drop=True)
+        # 직전 호 캐시와 같은 asof 의 기존 캐시(대상 종목이 달라진 재실행) 모두와 병합한다
+        old = [h[1] for h in (env.cache.latest_before("holders", ctx.asof),) if h]
+        same = env.cache.get("holders", ctx.asof)
+        if same is not None:
+            old.append(same)
+        df = pd.concat([*old, df], ignore_index=True).drop_duplicates(
+            ["ticker", "fiscal_year"], keep="last"
+        )
+        df = df.sort_values(["ticker", "fiscal_year"], kind="mergesort").reset_index(drop=True)
         env.cache.put("holders", ctx.asof, df)
     return df, {"status": "ok", "source": res.source, "rows": int(len(df))}
 
@@ -351,7 +354,8 @@ def evidence_stage(
     """anvil 단계 끝에서 호출 — 근거 표·초안을 쓰고 snapshot 용 요약을 돌려준다."""
     s = ctx.config.settings
     top = candidates.sort_values("rank", kind="mergesort").head(s.anvil.top_n)["ticker"].tolist()
-    targets = sorted(set(top) | set(held))
+    # 모루 유니버스 밖 보유(ETF/ETN 등)는 주식용 근거·초안 대상이 아니다
+    targets = sorted(set(top) | (set(held) & set(names)))
     holders, holders_info = load_holders(ctx, targets)
     ev = build_evidence(
         targets,
