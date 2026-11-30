@@ -20,6 +20,7 @@ from typing import Any
 from anvil_hammer import __version__
 from anvil_hammer.config import AppConfig
 from anvil_hammer.errors import StageNotImplemented
+from anvil_hammer.hammer import hammer_stage
 from anvil_hammer.utils.dates import is_full_rescreen, issue_month
 
 log = logging.getLogger(__name__)
@@ -62,7 +63,7 @@ def _anvil_stage(ctx: RunContext) -> None:
 STAGES: dict[str, Stage] = {
     "fetch": _fetch_stage,
     "anvil": _anvil_stage,
-    "hammer": _todo("P3", "망치 엔진 (매크로 대시보드·국면·가설 카드·사이징)"),
+    "hammer": hammer_stage,
     "portfolio": _todo("P4", "포트폴리오 구성기"),
     "report": _todo("P4", "PDF 보고서 빌더"),
 }

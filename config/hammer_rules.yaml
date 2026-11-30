@@ -39,9 +39,12 @@ zscore:
   window_years: 10
   imbalance_abs_z: 2.0
   change_windows_months: [1, 3, 12]
+  min_history_years: 1.0         # 이보다 짧은 이력은 Z 결측 (창보다 짧으면 short_history 표시)
 
-regime:
+regime:                          # RiskScore 정의: hammer/regime.py
   thresholds: { risk_on_below: 40, risk_off_above: 60 }
+  score_per_z: 25.0              # 구성요소 점수 = clip(50 + 25 × 스트레스 Z, 0, 100)
+  trend_gap_scale_pct: 5.0       # 추세 하락: KOSPI 200일선 괴리 −5%p = 스트레스 Z +1
   weights:
     trend_down: 0.25
     vkospi_z: 0.20
@@ -49,9 +52,29 @@ regime:
     fx_spike_z: 0.20
     foreign_selling_z: 0.15
 
-stages:                          # 붐-버스트 단계 (§5.3 b)
+stages:                          # 붐-버스트 단계 (§5.3 b) — 판정 규칙: hammer/reflexivity.py
   crowding_z_extreme: 2.0
   trend_ma_days: 200
+  price_surge_z: 2.0             # 가격 급등: lookback_months 수익률 Z ≥ 2
+  crowding_drop_z: 1.0           # 쏠림 급감: 쏠림 Z 가 lookback_months 동안 1 이상 하락
+  lookback_months: 3
+  themes:                        # 테마 → 단계 판정 입력 (지표 id). 가격 시리즈가 없는 테마는 단계 "—"
+    kospi_beta:
+      price: kospi
+      crowding: [margin_debt_to_mktcap, retail_net_buy_concentration, leveraged_etf_value_share, investor_deposits]
+      fundamentals: { exports_yoy: 1 }
+    usdkrw:
+      price: usdkrw
+      fundamentals: { current_account_12m: -1, us_kr_rate_gap: 1 }   # 경상수지 악화·금리차 확대 → 원화 약세 우호
+    jpykrw: { price: jpykrw }
+    kr_duration:
+      price: ktb_10y
+      price_sign: -1                                                # 금리 하락 = 채권 가격 상승
+      fundamentals: { kr_cpi_yoy: -1, bok_base_rate: -1 }
+    crude: { price: wti, fundamentals: { copper: 1 } }
+    semis: { fundamentals: { semis_exports_yoy: 1 } }              # 반도체 가격 시리즈 미수집 → 단계 "—"
+    gold: {}                                                        # 금 가격 시리즈 미수집
+    us_equity: {}                                                   # 미국 지수 시리즈 미수집
 
 sizing:
   conv_mult: { 0: 0.0, 1: 0.5, 2: 1.0, 3: 1.5 }

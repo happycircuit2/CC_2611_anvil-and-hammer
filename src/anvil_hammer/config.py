@@ -266,11 +266,18 @@ class ZScoreRules(_Strict):
     window_years: int = 10
     imbalance_abs_z: float = 2.0
     change_windows_months: list[int] = [1, 3, 12]
+    #: (P3) Z 를 계산하려면 필요한 최소 이력 (년). 이보다 짧으면 Z 는 결측("—").
+    #: 창(window_years)보다 짧은 이력으로 계산한 Z 는 `short_history` 로 표시된다.
+    min_history_years: float = Field(1.0, gt=0)
 
 
 class RegimeRules(_Strict):
     thresholds: dict[Literal["risk_on_below", "risk_off_above"], float]
     weights: dict[str, float]
+    #: (P3) 구성요소 스트레스 Z → 0~100 점수: clip(50 + score_per_z × Z, 0, 100)
+    score_per_z: float = Field(25.0, gt=0)
+    #: (P3) 추세 하락 구성요소: KOSPI 200일선 괴리 몇 %p 를 스트레스 Z 1 로 볼지
+    trend_gap_scale_pct: float = Field(5.0, gt=0)
 
     @model_validator(mode="after")
     def _check(self) -> RegimeRules:
@@ -281,9 +288,25 @@ class RegimeRules(_Strict):
         return self
 
 
+class ThemeSignals(_Strict):
+    """(P3) 테마별 붐-버스트 단계 판정 입력 (§5.3 b). 값은 매크로 지표 id."""
+
+    price: str | None = None  # 추세·급등 판정 가격 시리즈 (일별 권장)
+    #: 테마 기본(+1배) 수단이 price 와 반대로 움직이면 -1 (예: 금리 ↔ 채권 가격)
+    price_sign: Literal[1, -1] = 1
+    crowding: list[str] = []  # 쏠림 대리 지표 (롱 방향 쏠림)
+    fundamentals: dict[str, Literal[1, -1]] = {}  # 지표 id → 테마에 우호적인 방향
+
+
 class StageRules(_Strict):
     crowding_z_extreme: float = 2.0
-    trend_ma_days: int = 200
+    trend_ma_days: int = Field(200, ge=2)
+    #: (P3) 가격 급등: 가격 lookback_months 수익률의 Z 가 이 값 이상
+    price_surge_z: float = Field(2.0, gt=0)
+    #: (P3) 쏠림 급감: 쏠림 Z 가 lookback_months 동안 이 값 이상 하락
+    crowding_drop_z: float = Field(1.0, gt=0)
+    lookback_months: int = Field(3, ge=1, le=24)
+    themes: dict[str, ThemeSignals] = {}
 
 
 class RiskPreset(_Strict):
@@ -333,6 +356,10 @@ class HammerRules(_Strict):
 class ThemeDef(_Strict):
     underlying_keywords: list[str] = Field(min_length=1)
     leverage: list[Literal[1, -1, 2, -2]] = Field(min_length=1)
+    #: (P3) 기초지수·상품명에 이 단어가 있으면 제외 (커버드콜·혼합·섹터 지수 등 테마 노출이 다른 상품)
+    exclude_keywords: list[str] = []
+    #: (P3) 테마별 괴리율 상한 재정의 (해외 기초자산은 KRX 종가 시점 NAV 시차로 괴리율이 커 보임)
+    max_abs_tracking_gap: float | None = Field(None, gt=0)
 
 
 class SelectionRules(_Strict):
@@ -353,7 +380,7 @@ class Instruments(_Strict):
 # --------------------------------------------------------------------------- theses / qualitative
 class FalsificationRule(_Strict):
     metric: str
-    rule: str  # 파서는 P3에서 구현 (예: "close < 1350 for 5 days", "change_3m <= -0.5")
+    rule: str  # 문법: hammer/rules.py (예: "close < 1350 for 5 days", "change_3m <= -0.5")
 
 
 class ReviewLogEntry(BaseModel):
@@ -374,6 +401,11 @@ class ThesisCard(_Strict):
     catalysts: list[str] = []
     falsification: list[FalsificationRule] = Field(min_length=1)
     instrument_candidates: list[str] = []
+    #: (P3) entry_ref·target·stop 이 표시된 기준 지표 id. 없으면 theme → 첫 'close' 반증 규칙 지표 순으로 추정
+    ref_metric: str | None = None
+    #: (P3) 기준 지표가 수단(direction) 쪽으로 움직이면 1, 반대로 움직이면 -1
+    #: (예: 국고채 금리로 표시한 채권 롱 가설 → -1, 금리가 내려야 이익). 가격 순서 검사도 이 부호를 따른다.
+    ref_sign: Literal[1, -1] = 1
     entry_ref: float
     target: float
     stop: float
@@ -381,19 +413,19 @@ class ThesisCard(_Strict):
     max_holding_weeks: int = Field(ge=1)
     review_log: list[ReviewLogEntry] = []
 
+    @property
+    def ref_direction(self) -> int:
+        """기준 지표 기준 방향: +1 이면 기준 지표가 올라야 이익, -1 이면 내려야 이익."""
+        return (1 if self.direction == "long" else -1) * self.ref_sign
+
     @model_validator(mode="after")
     def _price_order(self) -> ThesisCard:
-        lo, hi = (self.stop, self.target) if self.direction == "long" else (self.target, self.stop)
+        rising = self.ref_direction > 0
+        lo, hi = (self.stop, self.target) if rising else (self.target, self.stop)
         if not lo < self.entry_ref < hi:
-            raise ValueError(
-                f"{self.id}: {self.direction} 가설은 "
-                + (
-                    "stop < entry_ref < target"
-                    if self.direction == "long"
-                    else "target < entry_ref < stop"
-                )
-                + " 이어야 한다"
-            )
+            order = "stop < entry_ref < target" if rising else "target < entry_ref < stop"
+            sign = "" if self.ref_sign == 1 else " (ref_sign -1: 기준 지표 반대 방향)"
+            raise ValueError(f"{self.id}: {self.direction} 가설{sign}은 {order} 이어야 한다")
         return self
 
 
