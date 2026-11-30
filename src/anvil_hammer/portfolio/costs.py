@@ -43,13 +43,20 @@ def estimate(
     buys = sells = sells_taxable = 0.0
     tax = load_tax(cfg).get("securities_transaction_tax") or {}
     tax_missing = False
+    # 시장 구분: 이번 호 후보 표 → 직전 호 snapshot 에 남긴 시장 순. 둘 다 없는 종목은 거래세 추정에서만 뺀다.
+    prev_markets = {str(k): str(v) for k, v in ((prev or {}).get("markets") or {}).items()}
+    unknown_market: list[str] = []
     for t in set(new) | set(old):
         d = new.get(t, 0.0) - old.get(t, 0.0)
         if d > 0:
             buys += d
         elif d < 0:
             sells += -d
-            rate = tax.get((markets.get(t) or "").lower())
+            mk = markets.get(t) or prev_markets.get(t)
+            if not mk or str(mk).lower() == "nan":
+                unknown_market.append(t)
+                continue
+            rate = tax.get(str(mk).lower())
             if rate is None:
                 tax_missing = True
             else:
@@ -64,6 +71,11 @@ def estimate(
         notes.append("직전 호 없음 — 최초 구성(전부 신규 매수)으로 계산")
     if sells > 0 and tax_missing:
         notes.append("증권거래세율이 config/tax.yaml 에 입력되지 않아 거래세는 포함하지 않음")
+    if unknown_market:
+        notes.append(
+            "시장 구분을 알 수 없는 매도 종목은 거래세 추정에서 제외함 (수수료·회전율에는 포함): "
+            + ", ".join(sorted(unknown_market))
+        )
     notes.append("세무 판단 없음 — 세율·과세 방식은 발간 시점에 직접 확인")
     return {
         "buy_total": buys,

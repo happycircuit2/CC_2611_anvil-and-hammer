@@ -130,6 +130,17 @@ def proposal_frame(
     return df
 
 
+def scale_hammer(hammer: dict[str, Any], scale: float) -> dict[str, Any]:
+    """망치 총량을 줄였을 때(§5.6 총량 ↔ §6.1 현금 목표) 가설별 제안 비중에 같은 비율을 곱한다 (합 = 망치 총량)."""
+    if scale >= 1.0 or not hammer:
+        return hammer
+    out = dict(hammer)
+    out["theses"] = [
+        {**t, "weight": float(t.get("weight") or 0.0) * scale} for t in hammer.get("theses") or []
+    ]
+    return out
+
+
 def portfolio_stage(ctx: RunContext) -> None:
     cfg = ctx.config
     hammer = load_artifact(ctx, "hammer") or {}
@@ -137,6 +148,7 @@ def portfolio_stage(ctx: RunContext) -> None:
     prev = diff.load_previous(cfg, ctx.asof)
     alloc = allocate(cands, hammer, cfg, diff.held_tickers(prev))
     hedge = _hedge(ctx, hammer)
+    hammer = scale_hammer(hammer, alloc.hammer_scale)
 
     prop = proposal_frame(alloc, hammer, hedge)
     cand_tickers = set() if cands is None or cands.empty else set(cands["ticker"].astype(str))
@@ -150,6 +162,7 @@ def portfolio_stage(ctx: RunContext) -> None:
         if cands is None or cands.empty
         else dict(zip(cands["ticker"].astype(str), cands["market"], strict=True))
     )
+    pos_markets = {t: markets[t] for t in (p.ticker for p in alloc.positions) if t in markets}
     dtab = diff.diff_table(prev, alloc, hammer, cand_tickers, names)
     hw = {t["id"]: t.get("weight") or 0.0 for t in hammer.get("theses") or []}
     cost = costs.estimate(cfg, alloc, prev, hw, markets)
@@ -170,6 +183,7 @@ def portfolio_stage(ctx: RunContext) -> None:
             },
             "anvil": {p.ticker: p.weight for p in alloc.positions},
             "names": {p.ticker: p.name for p in alloc.positions},
+            "markets": pos_markets,
             "hammer": diff.hammer_state(hammer),
             "positions": [
                 {

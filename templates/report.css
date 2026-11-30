@@ -47,6 +47,8 @@ table { width: 100%; border-collapse: collapse; font-size: 7.4pt; margin: 0; }
 th { text-align: left; background: var(--soft); color: var(--muted); font-weight: 600; padding: 1.2mm 1.6mm; border-bottom: 0.6pt solid var(--line); }
 td { padding: 1.1mm 1.6mm; border-bottom: 0.4pt solid var(--line); vertical-align: top; }
 tr { page-break-inside: avoid; }
+thead { display: table-header-group; }  /* 긴 표는 쪽마다 머리행 반복 */
+table.short { break-inside: avoid; page-break-inside: avoid; }  /* 짧은 표는 통째로 한 쪽에 */
 td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 tr.group { break-after: avoid; page-break-after: avoid; }
 tr.group td { background: var(--soft); font-weight: 600; color: var(--anvil); padding-left: 1.6mm; }
@@ -63,6 +65,10 @@ table.policy tr:not(.group) td:first-child { padding-left: 4mm; }
 .kpi { border: 0.6pt solid var(--line); border-radius: 1.6mm; padding: 3mm; }
 .kpi .v { font-size: 15pt; font-weight: 700; } .kpi .l { font-size: 7pt; color: var(--muted); }
 img { max-width: 100%; display: block; }
+img.compact.funnel { max-height: 50mm; }
+img.sector { width: 100%; max-height: 60mm; object-fit: contain; }
+.cols2 { display: flex; gap: 6mm; align-items: flex-start; }
+.cols2 > div { flex: 1 1 0; min-width: 0; }
 img.compact { max-height: 58mm; width: auto; max-width: 100%; margin: 0 auto; }
 .card { border: 0.6pt solid var(--line); border-left: 2.2pt solid var(--hammer); border-radius: 1.2mm; padding: 3mm 3.5mm; margin-bottom: 3.5mm; page-break-inside: avoid; }
 .card.anvil { border-left-color: var(--anvil); }

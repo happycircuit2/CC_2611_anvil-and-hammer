@@ -286,3 +286,16 @@ def test_wenquanyi_only_environment_picks_real_korean_font(monkeypatch):
         assert choice.family == "WenQuanYi Zen Hei" and choice.path.endswith(".ttc")
     finally:
         fonts.resolve.cache_clear()
+
+
+def test_pdf_bytes_do_not_depend_on_output_folder(built):
+    """차트 이미지를 data URI 로 넣으므로 다른 폴더에서 렌더해도 같은 바이트 (WeasyPrint 이미지 이름의 절대 경로 제거)."""
+    _, ctx = built
+    first = (ctx.output_dir / "report.pdf").read_bytes()
+    html = (ctx.output_dir / "report.html").read_text(encoding="utf-8")
+    assert 'src="charts/' in html  # report.html 은 상대 경로 유지
+    other = ctx.output_dir.parent / "elsewhere_deep" / "copy"
+    shutil.copytree(ctx.output_dir, other)
+    builder.write_pdf(html, other, "again.pdf", ctx.asof)
+    assert (other / "again.pdf").read_bytes() == first
+    assert str(other).encode() not in (other / "again.pdf").read_bytes()
