@@ -164,3 +164,24 @@ def test_pdf_bytes_do_not_depend_on_wall_clock(built, monkeypatch):
         outputs.append(path.read_bytes())
     assert outputs[0] == outputs[1] == outputs[2]
     assert "SOURCE_DATE_EPOCH" not in os.environ  # 호출 후 원래대로 복원
+
+
+def test_source_date_epoch_is_fixed_while_rendering(built, monkeypatch):
+    """HarfBuzz-subset 이 없는 환경에서는 fontTools 가 SOURCE_DATE_EPOCH 를 따른다 — 렌더 중 기준일로 고정되어야 한다."""
+    import os
+
+    import weasyprint
+
+    _, ctx = built
+    seen = []
+    orig = weasyprint.HTML.write_pdf
+
+    def spy(self, *a, **k):
+        seen.append(os.environ.get("SOURCE_DATE_EPOCH"))
+        return orig(self, *a, **k)
+
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "123")
+    monkeypatch.setattr(weasyprint.HTML, "write_pdf", spy)
+    pipeline.STAGES["report"](ctx)
+    assert seen == ["1795996800"]
+    assert os.environ["SOURCE_DATE_EPOCH"] == "123"  # 기존 값 복원
