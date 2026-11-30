@@ -25,6 +25,7 @@ import pandas as pd
 from anvil_hammer.anvil import qualitative as qual_mod
 from anvil_hammer.config import QualitativeReview
 from anvil_hammer.data.base import FallbackChain
+from anvil_hammer.data.common import years_before
 from anvil_hammer.data.dart_evidence import CachedHolders, DartHolders
 from anvil_hammer.data.pit import point_in_time
 from anvil_hammer.data.registry import build_env
@@ -102,16 +103,23 @@ def business_reports(fundamentals: pd.DataFrame | None, asof: date) -> dict[str,
     return out
 
 
+HOLDER_KEYS = (
+    "holder_name",
+    "holder_ratio",
+    "holder_total_ratio",
+    "holder_trend",
+    "holder_change_pp",
+)
+
+
+def _opt(x: Any) -> float | None:
+    return None if pd.isna(x) else float(x)
+
+
 def _holder_view(g: pd.DataFrame | None) -> dict[str, Any]:
-    empty = {
-        "holder_name": None,
-        "holder_ratio": None,
-        "holder_total_ratio": None,
-        "holder_trend": None,
-        "holder_change_pp": None,
-    }
+    out: dict[str, Any] = dict.fromkeys(HOLDER_KEYS)
     if g is None or g.empty:
-        return empty
+        return out
     g = g.sort_values("fiscal_year", kind="mergesort")
     pts = [
         (int(r.fiscal_year), r.largest_ratio)
@@ -119,23 +127,36 @@ def _holder_view(g: pd.DataFrame | None) -> dict[str, Any]:
         if not pd.isna(r.largest_ratio)
     ]
     last = g.iloc[-1]
-    out = {
-        "holder_name": last["largest_name"],
-        "holder_ratio": None if pd.isna(last["largest_ratio"]) else float(last["largest_ratio"]),
-        "holder_total_ratio": None if pd.isna(last["total_ratio"]) else float(last["total_ratio"]),
-        "holder_trend": " → ".join(f"{y} {v:.1f}%" for y, v in pts) or None,
-        "holder_change_pp": round(pts[-1][1] - pts[0][1], 2) if len(pts) >= 2 else None,
-    }
+    out.update(
+        holder_name=last["largest_name"],
+        holder_ratio=_opt(last["largest_ratio"]),
+        holder_total_ratio=_opt(last["total_ratio"]),
+        holder_trend=" → ".join(f"{y} {v:.1f}%" for y, v in pts) or None,
+        holder_change_pp=round(pts[-1][1] - pts[0][1], 2) if len(pts) >= 2 else None,
+    )
     return out
 
 
-def _events(df: pd.DataFrame | None, date_col: str, asof: date, years: int) -> pd.DataFrame:
+def _events(
+    df: pd.DataFrame | None, date_col: str, tickers: list[str], asof: date, years: int
+) -> dict[str, pd.DataFrame]:
+    """대상 종목의 최근 `years` 년 사건 (asof 이후 제외), 종목별로 한 번에 나눠 둔다. 없으면 빈 dict."""
     if df is None or df.empty:
-        return pd.DataFrame()
-    ts = pd.Timestamp(asof)
-    d = df.copy()
+        return {}
+    d = df[df["ticker"].isin(tickers)].copy()
     d[date_col] = pd.to_datetime(d[date_col])
-    return d[(d[date_col] <= ts) & (d[date_col] >= ts - pd.DateOffset(years=years))]
+    since = pd.Timestamp(years_before(asof, years))
+    d = d[(d[date_col] <= pd.Timestamp(asof)) & (d[date_col] >= since)]
+    return {str(t): g for t, g in d.groupby("ticker", sort=True)}
+
+
+def _count_last(
+    frame: pd.DataFrame | None, date_col: str, kind_col: str, kind: str
+) -> tuple[int, str | None]:
+    if frame is None:
+        return 0, None
+    sub = frame[frame[kind_col] == kind]
+    return len(sub), (_iso(sub[date_col].max()) if len(sub) else None)
 
 
 def build_evidence(
@@ -152,9 +173,10 @@ def build_evidence(
     base, window = qual_mod.auto_evidence(tickers, corp_actions, disclosures, asof, years)
     base = base.set_index("ticker")
     reports = business_reports(fundamentals, asof)
-    ca = _events(corp_actions, "date", asof, years)
-    ds = _events(disclosures, "rcept_dt", asof, years)
-    # 공시 분류가 없는 구버전 캐시(spin_off 미분류)는 0건이 아니라 '확인 불가'가 맞지만, 근거 표는 건수만 둔다
+    ca = _events(corp_actions, "date", tickers, asof, years)
+    ds = _events(disclosures, "rcept_dt", tickers, asof, years)
+    ds = {t: g[~g["is_amendment"].astype(bool)] for t, g in ds.items()}  # 정정공시는 건수에서 제외
+    holders_by = {} if holders is None else {str(t): g for t, g in holders.groupby("ticker")}
     evidence_from = min(
         (x for x in (window["corp_actions_from"], window["disclosures_from"]) if x), default=None
     )
@@ -162,26 +184,15 @@ def build_evidence(
     for t in sorted(tickers):
         rep = reports.get(t)
         b = base.loc[t]
-        hv = _holder_view(None if holders is None else holders[holders["ticker"] == t])
-        c = ca[ca["ticker"] == t] if not ca.empty else ca
-        d = ds[ds["ticker"] == t] if not ds.empty else ds
-
-        def n_last(frame: pd.DataFrame, col: str, key: str, kind: str) -> tuple[int, str | None]:
-            if frame.empty:
-                return 0, None
-            sub = frame[frame[key] == kind]
-            return len(sub), (_iso(sub[col].max()) if len(sub) else None)
-
-        buy_n, buy_last = n_last(c, "date", "type", "buyback")
-        amt = c.loc[c["type"] == "buyback", "amount"].sum(min_count=1) if not c.empty else math.nan
-        _, cancel_last = n_last(c, "date", "type", "cancel")
-        issue_n, issue_last = n_last(c, "date", "type", "issue")
-        sp_n, sp_last = n_last(
-            d[~d["is_amendment"].astype(bool)] if not d.empty else d,
-            "rcept_dt",
-            "category",
-            "spin_off",
+        hv = _holder_view(holders_by.get(t))
+        c, d = ca.get(t), ds.get(t)
+        buy_n, buy_last = _count_last(c, "date", "type", "buyback")
+        amt = (
+            c.loc[c["type"] == "buyback", "amount"].sum(min_count=1) if c is not None else math.nan
         )
+        _, cancel_last = _count_last(c, "date", "type", "cancel")
+        issue_n, issue_last = _count_last(c, "date", "type", "issue")
+        sp_n, sp_last = _count_last(d, "rcept_dt", "category", "spin_off")
         rows.append(
             {
                 "ticker": t,
@@ -259,9 +270,7 @@ def draft_yaml(r: dict[str, Any], asof: date, has_file: bool) -> str:
     head = [
         "# 정성 체크리스트 초안 (사양서 §4.6) — 코드는 아래 근거만 수집했고 판정은 하지 않았습니다.",
         f"# 기준일 {asof:%Y-%m-%d} · {name} ({r['ticker']})",
-        "# 사용법: 이 파일을 qualitative/{ticker}.yaml 로 복사한 뒤 null 칸을 직접 판단해 채우세요.".replace(
-            "{ticker}", str(r["ticker"])
-        ),
+        f"# 사용법: 이 파일을 qualitative/{r['ticker']}.yaml 로 복사한 뒤 null 칸을 직접 판단해 채우세요.",
     ]
     if has_file:
         head.append(
