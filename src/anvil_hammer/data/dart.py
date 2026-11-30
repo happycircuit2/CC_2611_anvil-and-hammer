@@ -574,6 +574,8 @@ CATEGORY_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("dividend", "현금ㆍ현물배당결정", ("자회사",)),
     ("dividend", "현금·현물배당결정", ("자회사",)),
     ("value_up", "기업가치제고계획", ()),
+    # 회사분할결정 (물적·인적 분할 구분은 제목에 없어 원문 확인 필요 — 정성 근거용, corp_actions 에는 넣지 않음)
+    ("spin_off", "회사분할결정", ("자회사",)),
 )
 #: 공시 분류 → corp_actions.type (정정공시는 제외)
 ACTION_TYPE = {

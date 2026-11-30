@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from anvil_hammer.errors import DataUnavailable
+from anvil_hammer.errors import ConfigError, DataUnavailable
+from anvil_hammer.holdings import read_holdings_table
 from anvil_hammer.portfolio.stage import load_artifact, read_table
 from anvil_hammer.utils.dates import issue_month
 
@@ -31,6 +32,7 @@ TABLE_PATHS = {
     "diff": "tables/portfolio_diff.csv",
     "holdings_review": "tables/anvil_holdings_review.csv",
     "instruments": "tables/instrument_candidates.csv",
+    "evidence": "tables/anvil_evidence.csv",  # (P5) 정성 근거 — 없으면 스코어카드 근거 줄을 생략
 }
 
 
@@ -87,6 +89,19 @@ class Inputs:
         self.portfolio = load_artifact(ctx, "portfolio") or {}
         self.tables = {k: read_table(ctx, rel) for k, rel in TABLE_PATHS.items()}
         self.full_rescreen = ctx.full_rescreen
+        self.holdings_meta = self._holdings_meta()
+
+    def _holdings_meta(self) -> list[dict[str, Any]]:
+        """보유 내역 CSV 의 선택 열(name·thesis_id·note). 파일이 없거나 깨졌으면 빈 목록 (점검 표는 anvil 단계 몫)."""
+        cfg = self.ctx.config
+        rel = cfg.settings.paths.holdings
+        if not rel:
+            return []
+        try:
+            return read_holdings_table(cfg.path(rel)).to_dict("records")
+        except ConfigError as exc:
+            log.warning("보유 내역 선택 열을 읽지 못함: %s", exc)
+            return []
 
     def table(self, name: str) -> list[dict[str, Any]]:
         return records(self.tables.get(name))
