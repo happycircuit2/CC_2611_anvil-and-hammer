@@ -57,6 +57,24 @@ class ParquetCache:
         path = self.path_for(dataset, asof)
         return pd.read_parquet(path) if path.exists() else None
 
+    def latest_before(self, dataset: str, asof: date) -> tuple[date, pd.DataFrame] | None:
+        """asof 보다 이른 캐시 중 가장 최근 것 (이력형 데이터셋 병합·대체용)."""
+        folder = self.root / _safe_part(dataset)
+        if not folder.is_dir():
+            return None
+        found: list[date] = []
+        for p in folder.glob("*.parquet"):
+            try:
+                d = date(int(p.stem[:4]), int(p.stem[4:6]), int(p.stem[6:8]))
+            except ValueError:
+                continue
+            if d < asof:
+                found.append(d)
+        if not found:
+            return None
+        best = max(found)
+        return best, pd.read_parquet(self.path_for(dataset, best))
+
     def put(self, dataset: str, asof: date, df: pd.DataFrame) -> Path:
         path = self.path_for(dataset, asof)
         path.parent.mkdir(parents=True, exist_ok=True)

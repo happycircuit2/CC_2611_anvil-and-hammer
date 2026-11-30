@@ -1,0 +1,32 @@
+{
+ "OutBlock_1": [
+  {
+   "BAS_DD": "20261127",
+   "IDX_CLSS": "KOSPI",
+   "IDX_NM": "코스피",
+   "CLSPRC_IDX": "4915.68",
+   "CMPPREVDD_IDX": "0",
+   "FLUC_RT": "0",
+   "OPNPRC_IDX": "4900",
+   "HGPRC_IDX": "4920",
+   "LWPRC_IDX": "4890",
+   "ACC_TRDVOL": "1",
+   "ACC_TRDVAL": "1",
+   "MKTCAP": "1"
+  },
+  {
+   "BAS_DD": "20261127",
+   "IDX_CLSS": "KOSPI",
+   "IDX_NM": "코스피 200",
+   "CLSPRC_IDX": "700.1",
+   "CMPPREVDD_IDX": "0",
+   "FLUC_RT": "0",
+   "OPNPRC_IDX": "1",
+   "HGPRC_IDX": "1",
+   "LWPRC_IDX": "1",
+   "ACC_TRDVOL": "1",
+   "ACC_TRDVAL": "1",
+   "MKTCAP": "1"
+  }
+ ]
+}

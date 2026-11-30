@@ -59,7 +59,8 @@ flowchart LR
 | `data/base.py` | `DataSource.fetch(asof, **params) -> DataFrame` (공통 스키마로 정규화), `schema_check`. `FallbackChain.fetch` → `FetchResult(source, data, provenance)` |
 | `data/schemas.py` | §3.3 다섯 스키마: prices, fundamentals, corp_actions, macro, etp_master. 추가 컬럼 허용 |
 | `data/pit.py` | `rcept_dt <= asof` 만, 기간별 최신 정정본 1행 |
-| `data/store.py` | `RawStore` 원본 바이트 보존, `ParquetCache` 정규화 결과 |
+| `data/store.py` | `RawStore` 원본 바이트 보존, `ParquetCache` 정규화 결과 (`latest_before` 로 직전 캐시 조회) |
+| `data/registry.py`, `data/fetch.py` | 데이터셋별 체인 구성, fetch 단계(이력 병합·요약). 추가 스키마 `listings`·`disclosures` |
 | `pipeline.py` | `STAGES` 표의 `_todo` 를 각 단계가 실제 함수로 교체 |
 
 ## 4. 오류 처리
@@ -72,7 +73,7 @@ flowchart LR
 | 그 밖의 예외 | 버그로 보고 그대로 전파 (숨기지 않음) |
 | `DataUnavailable` | P1~P3 에서 지표 단위로 잡아 "—"(결측)으로 표시. 필수 데이터(가격·재무 전체)면 CLI 종료 코드 4 |
 
-재시도: 어댑터 내부에서 지수 백오프 최대 3회(P1에서 구현). 호출 한도가 있는 DART 는 raw 캐시를 먼저 확인한다.
+재시도: `data/http.py` 에서 연결 오류·429·5xx 를 지수 백오프(1·2·4초)로 최대 3회 재시도, 원천별 최소 호출 간격. 모든 원천은 같은 asof 의 raw 원본을 먼저 확인한다. 데이터셋 단위 결측은 fetch 단계가 `DataUnavailable` 을 잡아 요약에 기록하고 계속 진행한다 (P1, [ADR-0002](adr/0002-p1-data-layer.md)).
 
 ## 5. 저장 배치
 

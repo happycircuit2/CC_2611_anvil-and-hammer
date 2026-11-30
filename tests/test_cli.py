@@ -22,9 +22,13 @@ def test_help(capsys):
 def test_run_stops_at_unimplemented_stage(project: Path, capsys):
     code = main(["--root", str(project), "run", "--asof", "2026-11-30"])
     assert code == EXIT_PENDING
-    assert "P1" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "P2" in captured.err  # fetch(P1)는 키·네트워크 없이도 결측으로 끝나고 anvil 에서 멈춤
+    assert "결측" in captured.out
     snap = json.loads((project / "output/2026-11/snapshot.json").read_text(encoding="utf-8"))
-    assert snap["pending_stage"] == "fetch"
+    assert snap["completed_stages"] == ["fetch"]
+    assert snap["pending_stage"] == "anvil"
+    assert set(snap["artifacts"]["fetch"]["unavailable"]) >= {"prices", "fundamentals"}
     assert snap["issue"] == "2026-12"
     assert snap["full_rescreen"] is True  # 12월호 = 분기 재심사 호
 

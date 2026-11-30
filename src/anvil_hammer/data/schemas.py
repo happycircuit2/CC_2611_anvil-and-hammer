@@ -119,8 +119,44 @@ ETP_MASTER = Schema(
     ("ticker",),
 )
 
+# --- P1 에서 추가한 보조 스키마 (§3.3 다섯 스키마는 그대로 두고 덧붙임) -----------------------
+
+LISTINGS = Schema(
+    "listings",
+    (
+        _c("ticker", "str", False),
+        _c("name", "str", False),
+        _c("market", "str", False),  # KOSPI | KOSDAQ
+        _c("list_date", "date"),  # 상장일 (상장 3년 미만 제외 §4.1)
+        _c("sec_group", "str"),  # 증권구분: 주권, 리츠, 외국주권 …
+        _c("stock_kind", "str"),  # 주식종류: 보통주, 우선주 …
+        _c("dept", "str"),  # 소속부: 우량기업부, 관리종목(소속부없음), SPAC(소속부없음) …
+        _c("industry", "str"),  # 업종 (원천에 따라 결측 가능)
+        _c("is_spac", "bool"),
+        _c("is_reit", "bool"),
+        _c("is_managed", "bool"),  # 관리종목
+        _c("is_caution", "bool"),  # 투자주의환기종목
+        _c("is_halted", "bool"),  # 기준일 거래 없음(거래정지 추정)
+    ),
+    ("ticker",),
+)
+
+DISCLOSURES = Schema(
+    "disclosures",
+    (
+        _c("ticker", "str", False),
+        _c("rcept_dt", "date", False),
+        _c("rcept_no", "str", False),
+        _c("category", "str", False),  # buyback | cancel | issue | split | dividend | value_up …
+        _c("report_nm", "str", False),
+        _c("is_amendment", "bool", False),  # [기재정정] 등
+    ),
+    ("rcept_no", "category"),
+)
+
 SCHEMAS: dict[str, Schema] = {
-    s.name: s for s in (PRICES, FUNDAMENTALS, CORP_ACTIONS, MACRO, ETP_MASTER)
+    s.name: s
+    for s in (PRICES, FUNDAMENTALS, CORP_ACTIONS, MACRO, ETP_MASTER, LISTINGS, DISCLOSURES)
 }
 
 ALLOWED_VALUES: dict[tuple[str, str], frozenset] = {

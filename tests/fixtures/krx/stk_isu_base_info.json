@@ -1,0 +1,60 @@
+{
+ "OutBlock_1": [
+  {
+   "ISU_CD": "KR7000010003",
+   "ISU_SRT_CD": "000010",
+   "ISU_NM": "샘플전자보통주",
+   "ISU_ABBRV": "샘플전자",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "19750611",
+   "MKT_TP_NM": "KOSPI",
+   "SECUGRP_NM": "주권",
+   "SECT_TP_NM": "",
+   "KIND_STKCERT_TP_NM": "보통주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  },
+  {
+   "ISU_CD": "KR7000015003",
+   "ISU_SRT_CD": "000015",
+   "ISU_NM": "샘플전자우보통주",
+   "ISU_ABBRV": "샘플전자우",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "19890925",
+   "MKT_TP_NM": "KOSPI",
+   "SECUGRP_NM": "주권",
+   "SECT_TP_NM": "",
+   "KIND_STKCERT_TP_NM": "구형우선주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  },
+  {
+   "ISU_CD": "KR7000030003",
+   "ISU_SRT_CD": "000030",
+   "ISU_NM": "샘플정지보통주",
+   "ISU_ABBRV": "샘플정지",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "20100101",
+   "MKT_TP_NM": "KOSPI",
+   "SECUGRP_NM": "주권",
+   "SECT_TP_NM": "",
+   "KIND_STKCERT_TP_NM": "보통주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  },
+  {
+   "ISU_CD": "KR7000050003",
+   "ISU_SRT_CD": "000050",
+   "ISU_NM": "샘플리츠보통주",
+   "ISU_ABBRV": "샘플리츠",
+   "ISU_ENG_NM": "SAMPLE",
+   "LIST_DD": "20200101",
+   "MKT_TP_NM": "KOSPI",
+   "SECUGRP_NM": "부동산투자회사",
+   "SECT_TP_NM": "",
+   "KIND_STKCERT_TP_NM": "보통주",
+   "PARVAL": "100",
+   "LIST_SHRS": "10000000"
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+# 수동 CSV (`data/manual/`)
+
+금융투자협회 FreeSIS(신용융자잔고·투자자예탁금)는 클라우드 컨테이너에서 접속되지 않아, 내려받은 값을
+여기에 CSV 로 둔다. 파이프라인은 `config/hammer_rules.yaml` 에서 `source: manual` 인 지표를 이 폴더에서 읽는다.
+
+- 파일 이름 = 지표 id: `margin_debt_to_mktcap.csv`, `investor_deposits.csv`
+- 형식 (UTF-8, 머리글 필수, 날짜 중복 불가):
+
+```csv
+date,value,unit
+2026-09-30,0.81,%
+2026-10-31,0.85,%
+```
+
+- `date` 는 `YYYY-MM-DD` (월 자료는 월말일), `value` 는 숫자. 기준일(asof) 이후 행은 무시한다.
+- 형식이 틀린 파일은 그 지표만 "데이터 결측"으로 표시되고 나머지는 계속 진행한다.
+- `margin_debt_to_mktcap` 은 신용융자잔고 ÷ (KOSPI+KOSDAQ 시가총액) × 100 (%) 로 계산해 넣는다.

@@ -1,0 +1,76 @@
+{
+ "list": [
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000005",
+   "corp_name": "샘플05",
+   "flr_nm": "샘플05",
+   "rcept_dt": "20261127",
+   "rcept_no": "20261127600100",
+   "report_nm": "주식소각결정",
+   "rm": "",
+   "stock_code": "900050"
+  },
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000005",
+   "corp_name": "샘플05",
+   "flr_nm": "샘플05",
+   "rcept_dt": "20261128",
+   "rcept_no": "20261128600200",
+   "report_nm": "[기재정정]주식소각결정",
+   "rm": "",
+   "stock_code": "900050"
+  },
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000008",
+   "corp_name": "샘플08",
+   "flr_nm": "샘플08",
+   "rcept_dt": "20261125",
+   "rcept_no": "20261125800300",
+   "report_nm": "기업가치제고계획(자율공시)              (2026년 이행현황)",
+   "rm": "",
+   "stock_code": "900080"
+  },
+  {
+   "corp_cls": "K",
+   "corp_code": "90000001",
+   "corp_name": "샘플01",
+   "flr_nm": "샘플01",
+   "rcept_dt": "20261029",
+   "rcept_no": "20261029800400",
+   "report_nm": "현금ㆍ현물배당결정",
+   "rm": "",
+   "stock_code": "900010"
+  },
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000009",
+   "corp_name": "샘플09",
+   "flr_nm": "샘플09",
+   "rcept_dt": "20261120",
+   "rcept_no": "20261120800500",
+   "report_nm": "자기주식취득결정(자회사의 주요경영사항)",
+   "rm": "",
+   "stock_code": "900090"
+  },
+  {
+   "corp_cls": "Y",
+   "corp_code": "90000010",
+   "corp_name": "샘플10",
+   "flr_nm": "샘플10",
+   "rcept_dt": "20261120",
+   "rcept_no": "20261120800600",
+   "report_nm": "기타경영사항(자율공시)              ",
+   "rm": "",
+   "stock_code": "900100"
+  }
+ ],
+ "message": "정상",
+ "page_count": 100,
+ "page_no": 1,
+ "status": "000",
+ "total_count": 6,
+ "total_page": 1
+}

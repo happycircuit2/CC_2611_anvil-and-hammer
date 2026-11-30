@@ -14,7 +14,7 @@ Anvil & Hammer (모루와 망치): a monthly batch pipeline that produces a PDF 
 pip install -e ".[dev]"            # extras: report (weasyprint), sources (pykrx, finance-datareader)
 pytest                             # pythonpath=src is set in pyproject; no install needed to test
 pytest tests/test_pit.py::test_uses_latest_amendment_known_at_asof
-pytest -m "not network"            # real-API tests must be marked @pytest.mark.network
+pytest -m network                  # real-API tests (@pytest.mark.network); excluded by default via addopts
 ruff check . && ruff format --check .
 python -m anvil_hammer run --asof 2026-11-30 [--full-rescreen] [--flash]   # or PYTHONPATH=src without install
 python -m anvil_hammer fetch --asof 2026-11-30
@@ -33,13 +33,14 @@ Contracts that later phases build on (change only with justification in the PR):
 - `data/schemas.py` — the five §3.3 schemas (prices, fundamentals, corp_actions, macro, etp_master). Extra columns allowed. `fundamentals` primary key includes `rcept_dt` so every amendment is stored.
 - `data/pit.py` — `point_in_time(df, asof)` is the only sanctioned way to read fundamentals: keeps `rcept_dt <= asof` and the latest amendment per (ticker, fiscal_year, fiscal_q). Never key financials by fiscal period end.
 - `data/store.py` — `RawStore` keeps raw responses at `data/raw/{source}/{YYYYMMDD}/` for reproducibility; `ParquetCache` at `data/cache/{dataset}/{YYYYMMDD}.parquet`.
+- P1 data layer (ADR-0002): adapters `data/krx.py`, `dart.py`, `ecos.py`, `fred.py`, `manual.py`; all HTTP goes through `data/http.HttpClient` (retry/backoff, throttle, `redact()` key masking) created via `common.SourceEnv.client`; `common.raw_cached` reads same-asof raw before calling. `data/registry.py` builds chains (macro is split into per-source indicator groups); `data/fetch.fetch_stage` is `STAGES["fetch"]` — records per-dataset status in `ctx.artifacts["fetch"]`, never raises `DataUnavailable`, merges history datasets with the previous cache. Later stages read with `data.fetch.load_dataset(ctx, name)`. Extra schemas `listings`, `disclosures` are additive.
 
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 
 ## Rules specific to this repo
 
 - Determinism is an acceptance criterion: same inputs → same outputs. No randomness, no run timestamps in artifacts, stable sorts (`kind="mergesort"`), key-sorted JSON.
-- Default test runs must pass offline: put recorded API responses under `tests/fixtures/`; tests use the `project` fixture (copies config/theses/qualitative into tmp) so they never write into the repo's `output/`.
+- Default test runs must pass offline: put recorded API responses under `tests/fixtures/`; tests use the `project` fixture (copies config/theses/qualitative into tmp) so they never write into the repo's `output/`. An autouse fixture in `tests/conftest.py` unsets API-key env vars, blocks sockets and no-ops `time.sleep` for non-network tests; use `tests/fakes.py` (`FakeSession`, `make_env`) to serve fixtures.
 - API keys come only from env vars `DART_API_KEY`, `ECOS_API_KEY`, `FRED_API_KEY`, `KRX_API_KEY` via `config.get_api_key`. DART/ECOS/FRED put the key in the URL, so mask it in any logged URL, exception, or raw-file name. KRX Open API uses the `AUTH_KEY` header.
 - FreeSIS (margin debt, investor deposits) and the customs site were unreachable from the cloud container; those indicators use `source: manual` CSVs, exports come from ECOS. See `docs/data_sources.md`.
 - Instruments are never hard-coded by ticker; Hammer picks ETFs/ETNs from the KRX ETP master by `config/instruments.yaml` keywords and selection rules.
