@@ -35,6 +35,8 @@ Contracts that later phases build on (change only with justification in the PR):
 - `data/store.py` — `RawStore` keeps raw responses at `data/raw/{source}/{YYYYMMDD}/` for reproducibility; `ParquetCache` at `data/cache/{dataset}/{YYYYMMDD}.parquet`.
 - P1 data layer (ADR-0002): adapters `data/krx.py`, `dart.py`, `ecos.py`, `fred.py`, `manual.py`; all HTTP goes through `data/http.HttpClient` (retry/backoff, throttle, `redact()` key masking) created via `common.SourceEnv.client`; `common.raw_cached` reads same-asof raw before calling. `data/registry.py` builds chains (macro is split into per-source indicator groups); `data/fetch.fetch_stage` is `STAGES["fetch"]` — records per-dataset status in `ctx.artifacts["fetch"]`, never raises `DataUnavailable`, merges history datasets with the previous cache. Later stages read with `data.fetch.load_dataset(ctx, name)`. Extra schemas `listings`, `disclosures` are additive.
 
+- P4 (ADR-0005): `portfolio/` (`allocate`·`diff`·`costs`·`stage`) writes `tables/portfolio_*.csv` and `artifacts.portfolio` (also the next issue's diff input); `report/` (`data`·`charts`·`builder`·`stage`, templates in `templates/`) renders `report.pdf` deterministically (fixed PDF dates/id). `render` re-renders from saved snapshot/tables. Needs `.[report]`, Pango, and a Korean font (Noto Sans CJK KR).
+
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 
 ## Rules specific to this repo

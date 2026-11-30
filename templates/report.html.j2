@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} — {{ issue }}</title>
+<meta name="author" content="Anvil &amp; Hammer">
+<meta name="description" content="{{ issue }} 투자 참고 보고서 (기준일 {{ asof_text }})">
+<meta name="dcterms.created" content="{{ created }}">
+<meta name="dcterms.modified" content="{{ created }}">
+<style>{{ css | safe }}</style>
+</head>
+<body>
+
+{# ============================ 표지 ============================ #}
+<section class="cover">
+  <div class="inner">
+    <h1>Anvil &amp; Hammer</h1>
+    <div class="sub">모루와 망치 — 한국 시장 개인투자자용 투자 참고 보고서</div>
+    <dl>
+      <dt>판차</dt><dd>{{ issue }}</dd>
+      <dt>데이터 기준일</dt><dd>{{ asof_text }} (전월 마지막 거래일)</dd>
+      <dt>발간 주기</dt><dd>월간 (분기마다 모루 전면 재심사)</dd>
+      <dt>위험 프리셋</dt><dd>{{ preset }}</dd>
+      <dt>구성</dt><dd>모루(버핏식 종목 후보) · 망치(소로스식 매크로 가설, 국내 상장 ETF/ETN 한정)</dd>
+    </dl>
+  </div>
+  <div class="band"></div>
+  <div class="foot">{{ disclaimer }}</div>
+</section>
+
+{# ============================ 1. 요약 ============================ #}
+<section>
+  <h2>1. 요약</h2>
+  <div class="grid2">
+    <div>
+      <div class="grid2" style="margin-bottom:3mm">
+        <div class="kpi"><div class="l">국면 판정 (RiskScore)</div>
+          <div class="v">{{ regime.get('label') | text }}</div>
+          <div class="small">점수 {{ regime.get('score') | num(1) }} · 구성요소 적용 {{ regime.get('coverage') | num(2) }}</div></div>
+        <div class="kpi"><div class="l">현금 목표</div>
+          <div class="v">{{ pf.get('cash_target') | pct }}</div>
+          <div class="small">국면 {{ pf.get('regime') | text }} 기준</div></div>
+      </div>
+      <h3>이번 호 핵심 변경</h3>
+      <ul class="tight">{% for c in changes %}<li>{{ c }}</li>{% endfor %}</ul>
+    </div>
+    <div>
+      <img src="{{ img.donut }}" alt="권장 배분 도넛">
+    </div>
+  </div>
+  <p class="src">기준일 {{ asof_text }} · 출처: 본 보고서 포트폴리오 구성기(모루 후보·망치 가설·국면 판정). 배분은 검토 대상 제안이며 매매 지시가 아닙니다.</p>
+
+  <h3>권장 배분 (검토 대상)</h3>
+  <table>
+    <tr><th>구분</th><th class="r">비중</th><th>내용</th></tr>
+    <tr><td><span class="tag anvil">모루</span></td><td class="r">{{ weights.get('anvil') | pct }}</td><td>관문 통과 후보 {{ pf.get('positions') | length }}개 (종목당 ≤{{ caps.stock | pct(0) }}, 업종당 ≤{{ caps.sector | pct(0) }})</td></tr>
+    <tr><td><span class="tag hammer">망치</span></td><td class="r">{{ weights.get('hammer') | pct }}</td><td>활성 가설 {{ active_theses | length }}개의 제안 비중 합 (1배 수단 기준 노출)</td></tr>
+    <tr><td><span class="tag">현금</span></td><td class="r">{{ weights.get('cash') | pct }}</td><td>국면별 목표 {{ pf.get('cash_target') | pct }}{% if pf.get('unallocated') and pf.get('unallocated') > 0.000001 %} + 상한으로 배정하지 못한 {{ pf.get('unallocated') | pct }}{% endif %}</td></tr>
+  </table>
+  <p class="src">기준일 {{ asof_text }} · 출처: 포트폴리오 구성기 (사양서 §6.1).</p>
+
+  <h3>주목 가설 (검토 대상 최대 3개)</h3>
+  {% if focus %}
+  <table>
+    <tr><th>가설</th><th>방향</th><th class="r">R</th><th>단계</th><th class="r">제안 비중</th><th>상태 제안</th></tr>
+    {% for t in focus %}
+    <tr><td>{{ t.title }}</td><td>{{ '롱' if t.direction == 'long' else '숏(인버스)' }}</td><td class="r">{{ t.R | num(2) }}</td><td>{{ t.stage_label | text }}</td><td class="r">{{ t.weight | pct }}</td><td>{{ t.suggestion_label | text }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="na">활성 가설 카드가 없습니다 — 아래 '3. 망치: 가설 카드'의 초안·조건 충족 여부를 검토 대상으로 확인하세요.</p>
+  {% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml 가설 카드 평가 (사양서 §5.5~5.6).</p>
+  {% if regime.get('hedge_suggested') %}
+  <div class="notice"><b>Risk-Off 헤지 제안:</b> {{ hedge.title if hedge else 'KOSPI200 인버스(1배) 헤지 가설 초안' }} — 모루 보유를 정리하지 않고 모루 베타 일부를 가리는 방안을 <b>검토 대상</b>으로 제시합니다. 비중·수단·활성화는 사용자가 정합니다.</div>
+  {% endif %}
+</section>
+
+{# ============================ 2. 매크로 대시보드 ============================ #}
+<section>
+  <h2 class="hammer">2. 매크로 대시보드</h2>
+  <p class="small">수준·1/3/12개월 변화·10년 롤링 Z-점수. |Z| ≥ 2 는 쏠림 플래그(⚑), 이력이 10년 미만이면 짧은 이력(†) 표시. 결측은 "—".</p>
+  {% if blocks %}
+  <table>
+    <tr><th>지표</th><th class="r">수준</th><th>기준일</th><th class="r">1M</th><th class="r">3M</th><th class="r">12M</th><th class="r">Z</th><th>플래그</th></tr>
+    {% for block, rows in blocks.items() %}
+    <tr class="group"><td colspan="8">{{ block }}</td></tr>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.label }}</td>
+      <td class="r">{{ r.level | num(2) }} <span class="small">{{ r.unit | text if r.level is not none else '' }}</span></td>
+      <td class="small">{{ r.level_date | text }}</td>
+      <td class="r">{{ r.chg_1m | num(2, true) }}</td><td class="r">{{ r.chg_3m | num(2, true) }}</td><td class="r">{{ r.chg_12m | num(2, true) }}</td>
+      <td class="r">{{ r.z | num(2, true) }}</td>
+      <td>{% if r.imbalance in (true, 'True') %}<span class="tag warn">⚑ 쏠림</span> {% endif %}{% if r.short_history in (true, 'True') %}<span class="small">†</span> {% endif %}{% if r.stale in (true, 'True') %}<span class="small">오래된 값</span>{% endif %}{% if r.status == 'missing' %}<span class="na">결측</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+  </table>
+  <p class="src">기준일 {{ asof_text }} · 출처: 한국은행 ECOS, FRED, KRX(pykrx·Open API), 수동 CSV(신용융자잔고·투자자예탁금). 결측 지표: {{ (dash_summary.get('missing') or []) | join(', ') or '없음' }}.</p>
+  {% else %}
+  <p class="na">매크로 대시보드 데이터 결측 (—).</p>
+  {% endif %}
+
+  <h3>핵심 지표 추이 (최근 5년)</h3>
+  <img src="{{ img.macro }}" alt="핵심 지표 추이">
+  <p class="src">기준일 {{ asof_text }} · 출처: ECOS(원/달러·수출), FRED·ECOS(한미 금리차), 수동 CSV(신용융자잔고), KRX(PBR·VKOSPI). 이력이 짧은 지표는 수집 기간만 표시됩니다.</p>
+
+  <h3>국면 구성요소</h3>
+  <img src="{{ img.regime }}" alt="국면 구성요소">
+  <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 Z-점수로 계산한 RiskScore (사양서 §5.3). 가용 구성요소만 가중 재정규화.</p>
+
+  {% if policy %}
+  <h3>정책-여건 점검 (보조 수치 — 판단은 사용자)</h3>
+  <table>
+    <tr><th>질문</th><th>보조 지표</th><th class="r">값</th><th>플래그</th></tr>
+    {% for p in policy %}
+    <tr><td>{{ p.question }}</td><td>{{ p.label | text }}</td><td class="r">{{ p.value | num(2) }} <span class="small">{{ p.unit | text if p.value is not none else '' }}</span></td><td>{% if p.aux_flag in (true, 'True') %}<span class="tag warn">⚑ 확인</span>{% else %}<span class="na">—</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 보조 수치 (사양서 §5.4). 코드는 판단하지 않으며 user_judgment 는 사용자가 채웁니다.</p>
+  {% endif %}
+</section>
+
+{# ============================ 3. 망치: 가설 카드 ============================ #}
+<section>
+  <h2 class="hammer">3. 망치: 가설 카드</h2>
+  <p class="small">망치는 국내 상장 ETF/ETN 으로만 표현합니다. 아래는 가설의 조건 충족 여부와 검토 대상 수단 후보이며 매수 지시가 아닙니다.</p>
+  {% for t in active_theses %}
+  <div class="card">
+    <h3>{{ t.title }} <span class="tag hammer">{{ '롱' if t.direction == 'long' else '숏(인버스)' }}</span> <span class="tag">{{ t.id }}</span></h3>
+    <p>{{ t.hypothesis }}</p>
+    <dl>
+      <dt>근거 지표</dt><dd>{{ (t.evidence or []) | join(', ') | text }}</dd>
+      <dt>반증 조건</dt><dd>
+        {% if t.falsification %}<ul class="tight">{% for f in t.falsification %}<li>{{ f.metric }}: {{ f.rule }} — {{ '충족(반증 신호)' if f.triggered else '미충족' }}{% if f.reason %} <span class="small">({{ f.reason }})</span>{% endif %}</li>{% endfor %}</ul>{% else %}—{% endif %}
+      </dd>
+      <dt>R (보상/위험)</dt><dd>{{ t.R | num(2) }} <span class="small">진입 기준 {{ t.entry_ref | num(2) }} · 목표 {{ t.target | num(2) }} · 손절 기준 {{ t.stop | num(2) }} · 현재 {{ t.current | num(2) }}</span></dd>
+      <dt>단계 추정</dt><dd>{{ t.stage_label | text }} <span class="small">{{ t.stage_hint | text }} (신뢰도 {{ t.stage_confidence | text }} · 확정 신호 아님)</span></dd>
+      <dt>제안 비중</dt><dd><b>{{ t.weight | pct }}</b> <span class="small">확신도 {{ t.conviction }} · 상태 제안: {{ t.suggestion_label | text }}</span></dd>
+      <dt>수단 후보</dt><dd>{% if t.instruments %}{% for i in t.instruments %}{{ i.ticker }} {{ i.name }} ({{ '%+d'|format(i.leverage) }}x){% if not loop.last %}; {% endif %}{% endfor %}{% else %}통과한 후보 없음 (—){% endif %}</dd>
+      {% if t.reasons %}<dt>점검 사유</dt><dd>{{ t.reasons | join('; ') }}</dd>{% endif %}
+    </dl>
+  </div>
+  {% else %}
+  <p class="na">활성(active) 가설 카드가 없습니다. theses/*.yaml 에서 status 를 active 로 바꾸면 제안 비중이 계산됩니다.</p>
+  {% endfor %}
+  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml, 매크로 대시보드, KRX ETF/ETN 일별매매정보. 단계는 추정이며 확정 신호가 아닙니다.</p>
+
+  <h3>초안 가설 목록 (활성화는 사용자만)</h3>
+  {% if draft_theses or drafts_auto %}
+  <ul class="tight">
+    {% for t in draft_theses %}<li><span class="tag">초안 카드</span> {{ t.id }} — {{ t.title }} (제안 비중 반영 없음)</li>{% endfor %}
+    {% for d in drafts_auto %}<li><span class="tag">자동 초안</span> {{ d }}{% if '-hedge-' in d %} — Risk-Off 헤지 가설{% endif %} <span class="small">(output/…/hammer/drafts/)</span></li>{% endfor %}
+  </ul>
+  {% else %}<p class="na">초안 없음.</p>{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: 불균형(|Z|≥2) 지표 기반 자동 초안 (사양서 §5.5).</p>
+  {% if instruments.get('notices') %}<div class="notice">{% for n in instruments.get('notices') %}<p>{{ n }}</p>{% endfor %}</div>{% endif %}
+  {% if inst_themes %}
+  <h3>테마별 수단 후보 (통과 / 일치)</h3>
+  <table><tr><th>테마</th><th class="r">일치</th><th class="r">통과</th></tr>
+  {% for k, v in inst_themes.items() %}<tr><td>{{ k }}</td><td class="r">{{ v.get('matched') | text }}</td><td class="r">{{ v.get('eligible') | text }}</td></tr>{% endfor %}</table>
+  <p class="src">기준일 {{ asof_text }} · 출처: KRX ETF/ETN 일별매매정보. 필터: 순자산·거래대금·괴리율(기초자산 국내 ≤1%, 해외 ≤2%).</p>
+  {% endif %}
+</section>
+
+{# ============================ 4. 가설 성적표 ============================ #}
+<section class="flow">
+  <h2 class="hammer">4. 망치: 가설 성적표</h2>
+  <p class="small">실시간 실험 일지 — 가설 카드 전체의 진입 기준·현재·손익·반증 여부.</p>
+  {% if theses %}
+  <table>
+    <tr><th>카드</th><th>상태</th><th>방향</th><th class="r">진입 기준</th><th class="r">현재</th><th class="r">손익</th><th class="r">R</th><th>반증</th><th>상태 제안</th></tr>
+    {% for t in theses %}
+    <tr><td>{{ t.id }}<br><span class="small">{{ t.title }}</span></td><td>{{ t.card_status }}</td><td>{{ '롱' if t.direction == 'long' else '숏' }}</td>
+        <td class="r">{{ t.entry_ref | num(2) }}</td><td class="r">{{ t.current | num(2) }}</td>
+        <td class="r {{ 'pos' if (t.pnl or 0) > 0 else ('neg' if (t.pnl or 0) < 0 else '') }}">{{ t.pnl | pct(1, true) }}</td>
+        <td class="r">{{ t.R | num(2) }}</td><td>{{ '반증 신호' if t.falsified else '미충족' }}</td><td>{{ t.suggestion_label | text }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="na">가설 카드 데이터 결측 (—).</p>{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml, 기준 지표 최신 관측. 손익은 기준 지표 대비이며 실제 상품 수익률과 다를 수 있습니다.</p>
+</section>
+
+{# ============================ 5. 모루: 스크리닝 요약 ============================ #}
+<section>
+  <h2>5. 모루: 스크리닝 요약</h2>
+  {% if anvil.get('status') == 'ok' %}
+  <img src="{{ img.funnel }}" alt="스크리닝 깔때기">
+  <p class="src">기준일 {{ asof_text }} · 출처: OpenDART 재무(공시 접수일 기준), KRX 시세·종목정보. 유니버스 필터와 관문은 사양서 §4.1·§4.3.</p>
+  <table>
+    <tr><th>구분</th><th class="r">종목 수</th></tr>
+    <tr><td>상장 종목</td><td class="r">{{ funnel.get('listed') | num(0) }}</td></tr>
+    <tr><td>유니버스 포함 (일반 {{ funnel.get('universe_general') | num(0) }} · 금융 {{ funnel.get('universe_financial') | num(0) }})</td><td class="r">{{ funnel.get('universe') | num(0) }}</td></tr>
+    <tr><td>관문 통과 (일반 {{ funnel.get('gate_pass_general') | num(0) }} · 금융 {{ funnel.get('gate_pass_financial') | num(0) }})</td><td class="r">{{ funnel.get('gate_pass') | num(0) }}</td></tr>
+    <tr><td>관문 탈락 / 판정 불가</td><td class="r">{{ funnel.get('gate_fail') | num(0) }} / {{ funnel.get('gate_na') | num(0) }}</td></tr>
+    <tr><td>가격 매력 배지 (안전마진 ≥ {{ params[5][1] }}) · 정성 검토 완료</td><td class="r">{{ funnel.get('price_badge') | num(0) }} · {{ funnel.get('qualitative_complete') | num(0) }}</td></tr>
+  </table>
+  <p class="src">기준일 {{ asof_text }} · 출처: 모루 스크리닝 결과.</p>
+  <h3>업종 분포 (제안 포트폴리오)</h3>
+  <img src="{{ img.sector }}" alt="업종 분포">
+  <p class="src">기준일 {{ asof_text }} · 출처: 포트폴리오 구성기. 업종은 KRX 종목정보(FDR 보강) 기준이며 결측 종목은 '업종 미상' 한 묶음으로 상한을 적용합니다.</p>
+  {% else %}
+  <p class="na">모루 스크리닝 데이터 결측 — 가격·재무 캐시가 없어 후보를 만들지 못했습니다 (—). {{ (anvil.get('missing') or []) | join(', ') }}</p>
+  {% endif %}
+</section>
+
+{# ============================ 6. 스코어카드 ============================ #}
+<section>
+  <h2>6. 모루: 상위 후보 스코어카드</h2>
+  <p class="small">관문 통과 종목 중 AnvilScore 상위 {{ caps.top_n }}개. 내재가치는 보수적 오너 어닝 DCF(비관·기준·낙관)이며 가격과의 괴리는 '안전마진'입니다. 매수·매도 판단 자료가 아니라 검토 대상입니다.</p>
+  {% for r in score_rows %}
+  <div class="score">
+    <div class="head">
+      <h3><span class="anvil">#{{ r.rank | int }}</span> {{ r.name }} <span class="small">{{ r.ticker }} · {{ r.market | text }} · {{ r.industry | text }} · {{ r.track | text }}</span></h3>
+      <div>AnvilScore <b>{{ r.anvil_score | num(1) }}</b> · 안전마진 <b>{{ r.margin_of_safety | pct(1, true) }}</b> {% if r.price_badge in (true, 'True') %}<span class="tag anvil">가격 매력</span>{% endif %}</div>
+    </div>
+    <img src="{{ r.chart }}" alt="{{ r.name }} 스코어카드">
+    <p class="small">정성 체크리스트: <b>{{ r.qualitative_status | text }}</b>{% if r.sell_trigger_count and r.sell_trigger_count > 0 %} · <span class="tag warn">사전 기록 매도 조건 {{ r.sell_trigger_count | int }}건 — 점검 대상</span> {{ r.sell_triggers | text }}{% else %} · 사전 기록 매도 조건 {{ '없음' if r.sell_triggers is none else r.sell_triggers }}{% endif %}{% if r.data_flags %} · 확인 필요: {{ r.data_flags }}{% endif %}</p>
+  </div>
+  {% else %}
+  <p class="na">상위 후보 없음 (—).</p>
+  {% endfor %}
+  <p class="src">기준일 {{ asof_text }} · 출처: OpenDART 재무(접수일 기준), KRX 시세. 그룹 점수는 트랙(일반/금융) 모집단 백분위(0~100). 데이터 결측은 "—".</p>
+</section>
+
+{# ============================ 7. 포트폴리오 제안 ============================ #}
+<section>
+  <h2>7. 포트폴리오 제안</h2>
+  <p class="small">비중 ∝ AnvilScore × (1 + 안전마진), 종목당 ≤{{ caps.stock | pct(0) }}·업종당 ≤{{ caps.sector | pct(0) }}(포트폴리오 대비), 정성 검토 미완료는 비중 {{ params[3][1] }} 감액. 모두 검토 대상 제안입니다.</p>
+  <table>
+    <tr><th>구분</th><th>종목/가설</th><th>업종·테마</th><th class="r">비중</th><th class="r">순위</th><th class="r">AnvilScore</th><th class="r">안전마진</th><th>비고</th></tr>
+    {% for p in positions %}
+    <tr><td><span class="tag anvil">모루</span></td><td>{{ p.name }} <span class="small">{{ p.id }}</span></td><td>{{ p.sector | text }}</td><td class="r"><b>{{ p.weight | pct }}</b></td><td class="r">{{ p.rank | num(0) }}</td><td class="r">{{ p.anvil_score | num(1) }}</td><td class="r">{{ p.margin_of_safety | pct(1, true) }}</td><td class="small">{{ p.note | text if p.note else '' }}</td></tr>
+    {% endfor %}
+    {% for p in hammer_rows %}
+    <tr><td><span class="tag hammer">망치</span></td><td>{{ p.name }} <span class="small">{{ p.id }}</span></td><td>{{ p.sector | text }}</td><td class="r"><b>{{ p.weight | pct }}</b></td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="small">{{ p.instruments | text if p.instruments else '수단 후보 없음' }}</td></tr>
+    {% endfor %}
+    {% for p in hedge_rows %}
+    <tr><td><span class="tag warn">헤지 제안</span></td><td>{{ p.name }} <span class="small">{{ p.id }}</span></td><td>{{ p.sector | text }}</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="small">{{ p.note | text }}</td></tr>
+    {% endfor %}
+    {% if cash_row %}<tr><td><span class="tag">현금</span></td><td>현금</td><td>—</td><td class="r"><b>{{ cash_row.weight | pct }}</b></td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="small">{{ cash_row.note | text }}</td></tr>{% endif %}
+  </table>
+  <p class="src">기준일 {{ asof_text }} · 출처: 포트폴리오 구성기 (사양서 §6.1). 모루 후보 {{ positions | length }}개{% if not pf.get('min_holdings_met', true) %} — <b>최소 종목 수 {{ caps.min }}개 미달</b>{% endif %}.</p>
+  {% for n in pf_notes %}<p class="small">• {{ n }}</p>{% endfor %}
+
+  <h3>직전 호 대비 변경</h3>
+  {% if pf.get('previous') %}
+    {% if diff_rows %}
+    <table>
+      <tr><th>구분</th><th>항목</th><th>변경</th><th class="r">직전</th><th class="r">이번</th><th class="r">증감</th><th>비고</th></tr>
+      {% for d in diff_rows %}
+      <tr><td>{{ d.kind }}</td><td>{{ d.name | text }} <span class="small">{{ d.id }}</span></td><td>{{ d.change }}</td><td class="r">{{ d.prev_weight | pct }}</td><td class="r">{{ d.weight | pct }}</td><td class="r">{{ d.delta | pct(1, true) }}</td><td class="small">{{ d.note | text if d.note else '' }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="na">직전 호({{ pf.get('previous') }})와 달라진 항목이 없습니다.</p>{% endif %}
+  {% else %}
+  <p class="na">직전 호 산출물(snapshot.json)이 없어 비교할 수 없습니다 — 이번 호가 최초 구성입니다. 모루는 회전율 억제를 위해 순위가 상위 {{ caps.top_n }}×1.5 이내이고 관문을 통과한 기존 보유 후보를 유지합니다.</p>
+  {% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: 직전 호 snapshot.json 과 이번 호 제안 비교 (사양서 §6.2).</p>
+
+  <h3>예상 회전율·추정 거래비용</h3>
+  <table>
+    <tr><th>항목</th><th class="r">값</th></tr>
+    <tr><td>예상 회전율 (편도, 비중 합 기준)</td><td class="r">{{ costs.get('turnover') | pct }}</td></tr>
+    <tr><td>매수 합계 / 매도 합계</td><td class="r">{{ costs.get('buy_total') | pct }} / {{ costs.get('sell_total') | pct }}</td></tr>
+    <tr><td>추정 수수료 (포트폴리오 대비, 수수료율 {{ costs.get('commission_rate') | pct(3) }})</td><td class="r">{{ costs.get('commission_cost') | pct(3) }}</td></tr>
+    <tr><td>추정 거래세 (config/tax.yaml 입력 시)</td><td class="r">{{ costs.get('transaction_tax_cost') | pct(3) }}</td></tr>
+  </table>
+  {% for n in costs.get('notes') or [] %}<p class="small">• {{ n }}</p>{% endfor %}
+  <p class="src">기준일 {{ asof_text }} · 출처: config/settings.yaml 수수료율, config/tax.yaml(자리표시). 세무 판단은 하지 않습니다.</p>
+</section>
+
+{# ============================ 8. 보유 종목 점검 ============================ #}
+<section class="flow">
+  <h2>8. 보유 종목 점검</h2>
+  {% if holdings_rows %}
+  <table>
+    <tr><th>종목</th><th>관문</th><th>순위</th><th>점검 사유</th></tr>
+    {% for h in holdings_rows %}<tr><td>{{ h.get('name') | text }} <span class="small">{{ h.ticker }}</span></td><td>{{ h.gate_status | text }}</td><td class="r">{{ h.rank | num(0) }}</td><td>{{ h.flags | text }}</td></tr>{% endfor %}
+  </table>
+  {% else %}
+  <p class="na">보유 내역 파일(settings.paths.holdings)이 없어 점검하지 않았습니다 (—).</p>
+  {% endif %}
+  {% set fals = theses | selectattr('falsified') | list %}
+  {% if fals %}
+  <h3>가설 반증 경고</h3>
+  <ul class="tight">{% for t in fals %}<li><span class="tag warn">반증 신호</span> {{ t.id }} {{ t.title }} — {{ t.suggestion_label | text }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: 사용자 보유 내역, 모루 관문 결과, 가설 카드 반증 규칙 (사양서 §4.7).</p>
+</section>
+
+{# ============================ 9. 사용자 체크리스트 ============================ #}
+<section class="flow">
+  <h2>9. 사용자 체크리스트</h2>
+  <p class="small">코드가 판단하지 않고 사용자가 직접 확인해야 하는 항목입니다.</p>
+  <h3>정성 검토 미완료 편입 후보 ({{ pos_unrev | length }}개 — 비중 감액 적용 중)</h3>
+  {% if pos_unrev %}<ul class="tight">{% for p in pos_unrev %}<li>☐ {{ p.name }} <span class="small">{{ p.id }} · qualitative/{{ p.id }}.yaml 작성</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
+  <h3>활성화 대기 가설</h3>
+  {% if pending_thesis or drafts_auto %}<ul class="tight">
+    {% for t in pending_thesis %}<li>☐ {{ t.id }} {{ t.title }} — status 를 active 로 바꿀지 검토</li>{% endfor %}
+    {% for d in drafts_auto %}<li>☐ 자동 초안 {{ d }} — 채택·수정·폐기 검토</li>{% endfor %}
+  </ul>{% else %}<p class="na">없음.</p>{% endif %}
+  <h3>정책-여건 질문 (user_judgment)</h3>
+  {% if policy %}<ul class="tight">{% for p in policy %}<li>☐ {{ p.question }} <span class="small">(보조: {{ p.label | text }} {{ p.value | num(2) }})</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
+  <h3>기타</h3>
+  <ul class="tight">
+    <li>☐ config/tax.yaml 의 세율·과세 자리표시를 발간 시점 기준으로 직접 확인 (보고서는 세무 판단을 하지 않음)</li>
+    <li>☐ 레버리지·인버스 ETP 는 요건·변동성 손실을 증권사·금융투자협회 안내로 확인</li>
+    {% if not pf.get('min_holdings_met', true) %}<li>☐ 편입 후보가 최소 종목 수({{ caps.min }}) 미만 — 유니버스·관문 결과 확인</li>{% endif %}
+  </ul>
+  <p class="src">기준일 {{ asof_text }} · 출처: 본 보고서 산출물.</p>
+</section>
+
+{# ============================ 부록 A ============================ #}
+<section>
+  <h2>부록 A. 방법론·파라미터·데이터 출처</h2>
+  <h3>방법론 요약</h3>
+  <ul class="tight">
+    <li><b>모루(Anvil)</b>: KOSPI·KOSDAQ 보통주에서 SPAC·리츠 등을 제외한 유니버스 → 품질·현금·안전·경영·가치 관문(AND) → 통과 종목 백분위 점수(AnvilScore) → 보수적 오너 어닝 DCF 로 내재가치 범위와 안전마진.</li>
+    <li><b>망치(Hammer)</b>: 매크로 지표의 10년 롤링 Z-점수로 국면(RiskScore)·쏠림을 보고, 사용자 가설 카드(반증 조건·R·단계)를 평가해 사이징. 수단은 KRX ETP 마스터에서 키워드·유동성·괴리율 필터로 자동 선별.</li>
+    <li><b>포트폴리오</b>: 국면 → 현금 목표 → 망치 합계 → 나머지를 모루에 AnvilScore×(1+안전마진) 비례, 종목·업종 상한 워터필링, 직전 호 대비 회전율 억제(top_n×1.5).</li>
+    <li><b>시점 정합성</b>: 재무는 공시 접수일(rcept_dt) 기준 최신 정정본만 사용.</li>
+  </ul>
+  <h3>파라미터 값</h3>
+  <table>{% for k, v in params %}<tr><td>{{ k }}</td><td class="r">{{ v }}</td></tr>{% endfor %}</table>
+  <p class="src">기준일 {{ asof_text }} · 출처: config/settings.yaml.</p>
+  <h3>데이터 출처·기준일</h3>
+  {% if ds_rows %}
+  <table><tr><th>데이터셋</th><th>상태</th><th>원천</th><th class="r">행 수</th></tr>
+  {% for d in ds_rows %}<tr><td>{{ d.name }}</td><td>{{ d.status | text }}</td><td>{{ d.source | text }}</td><td class="r">{{ d.rows | num(0) }}</td></tr>{% endfor %}</table>
+  {% else %}<p class="na">fetch 요약 결측 (—).</p>{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: fetch 단계 요약(snapshot.json). 원천: KRX Open API·pykrx·FinanceDataReader, OpenDART, ECOS, FRED, 수동 CSV.</p>
+  <h3>관문 탈락 사유 (관문별 건수)</h3>
+  {% if gate_fail_rows %}
+  <table><tr><th>관문</th><th>내용</th><th>결과</th><th class="r">종목 수</th></tr>
+  {% for g in gate_fail_rows %}<tr><td>{{ g.gate }}</td><td>{{ g.label }}</td><td>{{ g.result }}</td><td class="r">{{ g.n }}</td></tr>{% endfor %}</table>
+  {% else %}<p class="na">관문 탈락 기록 없음 (—).</p>{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: 모루 관문 결과(anvil_gate_failures.csv).</p>
+  <h3>용어집</h3>
+  <table>
+    <tr><td>AnvilScore</td><td>관문 통과 종목의 그룹 점수(질·현금·안전·경영·가치) 가중 합 (0~100)</td></tr>
+    <tr><td>안전마진</td><td>1 − 현재가 / 기준 시나리오 주당 내재가치</td></tr>
+    <tr><td>오너 어닝</td><td>순이익 + 감가상각 − 유지 CAPEX (결측 시 순이익 하한)</td></tr>
+    <tr><td>RiskScore</td><td>매크로 스트레스 구성요소의 가중 평균. &lt;40 Risk-On, 40~60 Neutral, &gt;60 Risk-Off</td></tr>
+    <tr><td>Z-점수</td><td>(값 − 10년 평균) / 표본 표준편차</td></tr>
+    <tr><td>R</td><td>보상/위험 = (목표−현재) / (현재−손절 기준)</td></tr>
+    <tr><td>괴리율</td><td>ETF 종가의 NAV(ETN 은 지표가치) 대비 차이. 기초자산이 국내면 ≤1%, 해외면 ≤2% 를 검토 기준으로 사용</td></tr>
+  </table>
+  <div class="disc"><b>고지</b> — {{ disclaimer }}</div>
+</section>
+
+</body>
+</html>

@@ -403,7 +403,8 @@ themes:
 selection_rules:
   min_aum_krw: 50_000_000_000      # 순자산 500억 이상
   min_avg_value_20d_krw: 1_000_000_000
-  max_abs_tracking_gap: 0.01       # 괴리율 1% 이내 (ETN은 지표가치 대비)
+  max_abs_tracking_gap_domestic: 0.01   # 국내 기초자산: 괴리율 1% 이내 (ETN은 지표가치 대비)
+  max_abs_tracking_gap_overseas: 0.02   # 해외 기초자산: 2% 이내 (상품별 판정, 기초지수명·상품명 키워드 — ADR-0005)
   prefer: [lower_expense_ratio, higher_liquidity]
 ```
 

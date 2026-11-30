@@ -411,3 +411,15 @@ def test_anchor_inside_lookback_window_is_not_duplicated(tmp_path, session, keye
     anchor_rows = df2[df2["anchor_years"] == 1]
     assert set(anchor_rows["date"]) == {pd.Timestamp("2025-11-28")}
     assert not anchor_rows["is_anchor"].any()  # 창 안의 행으로 남는다
+
+
+def test_pykrx_login_failure_at_import_is_source_error(tmp_path):
+    """pykrx 는 import 시점에 로그인한다 — 응답이 깨져 import 가 다른 예외로 실패해도 다음 원천으로 넘어간다."""
+
+    def boom(name):
+        raise ValueError("Expecting value: line 13 column 1")
+
+    env = make_env(tmp_path, FakeSession(), importer=boom)
+    with pytest.raises(DataSourceError, match="불러오기 실패 \\(ValueError\\)") as ei:
+        krx.PykrxPrices(env).fetch(ASOF)
+    assert "Expecting" not in str(ei.value)

@@ -21,6 +21,7 @@ from anvil_hammer import __version__
 from anvil_hammer.config import AppConfig
 from anvil_hammer.errors import StageNotImplemented
 from anvil_hammer.hammer import hammer_stage
+from anvil_hammer.portfolio import portfolio_stage
 from anvil_hammer.utils.dates import is_full_rescreen, issue_month
 
 log = logging.getLogger(__name__)
@@ -59,13 +60,19 @@ def _anvil_stage(ctx: RunContext) -> None:
     anvil_stage(ctx)
 
 
+def _report_stage(ctx: RunContext) -> None:
+    from anvil_hammer.report.stage import report_stage  # 무거운 import(matplotlib 등)는 지연
+
+    report_stage(ctx)
+
+
 #: 단계 이름 → 구현. 하위 단계(P1~P4)가 구현되면 이 표의 항목을 실제 함수로 교체한다.
 STAGES: dict[str, Stage] = {
     "fetch": _fetch_stage,
     "anvil": _anvil_stage,
     "hammer": hammer_stage,
-    "portfolio": _todo("P4", "포트폴리오 구성기"),
-    "report": _todo("P4", "PDF 보고서 빌더"),
+    "portfolio": portfolio_stage,
+    "report": _report_stage,
 }
 
 COMMAND_STAGES: dict[str, list[str]] = {

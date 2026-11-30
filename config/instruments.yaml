@@ -25,9 +25,6 @@ themes:
     leverage: [1]
     exclude_keywords: ["커버드콜", "COVERED CALL", "BUYWRITE", "혼합", "BLEND", "T-BILLS", "VIX",
                        "SECTOR", "EQUAL WEIGHT", "ARISTOCRATS", "GROWTH", "YEN HEDGED", "채권"]
-    # 해외 기초자산 ETF 는 KRX 종가와 전일 미국 종가 기준 NAV 의 시차로 괴리율이 2~3% 로 보인다
-    # (2026-11-27 S&P500·나스닥100 1배 ETF 전부 1.8~2.9%). 전역 1% 를 쓰면 후보가 0 이 되어 3% 로 완화.
-    max_abs_tracking_gap: 0.03
   semis:
     underlying_keywords: ["반도체"]
     leverage: [1]
@@ -37,5 +34,18 @@ themes:
 selection_rules:
   min_aum_krw: 50_000_000_000
   min_avg_value_20d_krw: 1_000_000_000
-  max_abs_tracking_gap: 0.01
+  # 괴리율 상한은 상품별 기초자산 시장으로 정한다 (테마 단위 아님). KRX ETP 데이터에는 국내/해외 구분 필드가 없어
+  # (2026-11-27 ETF·ETN 일별매매정보: 기초지수명 IDX_IND_NM 뿐) 기초지수명·상품명 키워드로 판정한다.
+  # 해외 기초자산은 KRX 종가와 전일 해외 종가 기준 NAV 의 시차 때문에 괴리율이 커 보여 2% 를 적용한다.
+  max_abs_tracking_gap_domestic: 0.01
+  max_abs_tracking_gap_overseas: 0.02
+  # 판정: domestic_keywords 가 있으면 국내, 아니면 overseas_keywords 가 있으면 해외, 둘 다 없으면 국내.
+  # 키워드는 공백을 지우고 대문자로 바꾼 기초지수명·상품명에서 찾는다.
+  domestic_keywords: ["미국달러선물", "달러선물", "엔선물"]   # KRX 상장 선물 — 국내 거래시간과 같은 시각
+  overseas_keywords:
+    ["미국", "S&P", "나스닥", "NASDAQ", "다우", "DOW", "러셀", "RUSSELL", "필라델피아", "PHLX", "NYSE",
+     "일본", "닛케이", "NIKKEI", "TOPIX", "중국", "CHINA", "CSI", "항셍", "HANG", "홍콩", "대만", "TAIWAN",
+     "인도", "INDIA", "베트남", "VIETNAM", "유럽", "EURO", "독일", "DAX", "선진국", "신흥국", "MSCIWORLD",
+     "MSCIACWI", "MSCIEM", "글로벌", "GLOBAL", "WORLD", "WTI", "BRENT", "브렌트", "원유", "골드선물",
+     "COMEX", "LBMA", "구리", "VIX", "국제금", "브라질", "BRAZIL"]
   prefer: [lower_expense_ratio, higher_liquidity]

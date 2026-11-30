@@ -216,10 +216,10 @@ def test_pipeline_stage_is_wired(hproject):
     assert pipeline.STAGES["hammer"] is hammer_stage
     ctx = ctx_for(hproject)
     table = dict(pipeline.STAGES)
-    table["fetch"] = table["anvil"] = lambda c: None
+    table["fetch"] = table["anvil"] = table["report"] = lambda c: None
     res = pipeline.run("run", ctx, stages=table)
-    assert res.completed == ["fetch", "anvil", "hammer"]
-    assert res.pending_stage == "portfolio"
+    assert res.completed == ["fetch", "anvil", "hammer", "portfolio", "report"]
+    assert res.pending_stage is None
     snap = json.loads((ctx.output_dir / "snapshot.json").read_text(encoding="utf-8"))
     assert snap["artifacts"]["hammer"]["tables"]["hammer_status"] == "tables/hammer_status.csv"
 

@@ -358,14 +358,19 @@ class ThemeDef(_Strict):
     leverage: list[Literal[1, -1, 2, -2]] = Field(min_length=1)
     #: (P3) 기초지수·상품명에 이 단어가 있으면 제외 (커버드콜·혼합·섹터 지수 등 테마 노출이 다른 상품)
     exclude_keywords: list[str] = []
-    #: (P3) 테마별 괴리율 상한 재정의 (해외 기초자산은 KRX 종가 시점 NAV 시차로 괴리율이 커 보임)
-    max_abs_tracking_gap: float | None = Field(None, gt=0)
 
 
 class SelectionRules(_Strict):
     min_aum_krw: int = 50_000_000_000
     min_avg_value_20d_krw: int = 1_000_000_000
-    max_abs_tracking_gap: float = 0.01
+    #: 괴리율 상한은 테마가 아니라 상품별 기초자산(국내/해외)으로 정한다 (P4).
+    #: 해외 기초자산은 KRX 종가와 전일 해외 종가 기준 NAV 의 시차로 괴리율이 커 보인다.
+    max_abs_tracking_gap_domestic: float = Field(0.01, gt=0)
+    max_abs_tracking_gap_overseas: float = Field(0.02, gt=0)
+    #: 기초지수명·상품명(공백 제거·대문자)에 하나라도 있으면 해외 기초자산. 단 domestic_keywords 가 먼저.
+    overseas_keywords: list[str] = []
+    #: 해외 단어가 들어 있어도 국내 거래소 기초자산인 상품 (예: KRX 미국달러선물 — 같은 시각 거래)
+    domestic_keywords: list[str] = []
     prefer: list[Literal["lower_expense_ratio", "higher_liquidity"]] = [
         "lower_expense_ratio",
         "higher_liquidity",

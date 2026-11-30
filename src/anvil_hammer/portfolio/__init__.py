@@ -1,5 +1,5 @@
-"""포트폴리오 구성기 (사양서 §6). 구현: P4.
+"""포트폴리오 구성기 (사양서 §6). allocate(§6.1) · diff(§6.2) · costs(§6.3) · stage(파이프라인 단계)."""
 
-예정 모듈: allocate(§6.1 현금→망치→모루, 종목·업종 상한), diff(§6.2 직전 호 snapshot 비교, 회전율 억제),
-costs(§6.3 예상 회전율·거래비용).
-"""
+from anvil_hammer.portfolio.stage import portfolio_stage
+
+__all__ = ["portfolio_stage"]

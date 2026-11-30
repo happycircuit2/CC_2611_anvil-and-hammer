@@ -4,7 +4,8 @@
 1. **일치**: 공백 제거·대문자로 바꾼 기초지수명(underlying) 또는 상품명에 `underlying_keywords` 중 하나가
    있고 `exclude_keywords` 는 없으며, 배율(leverage)이 테마 `leverage` 목록에 있는 상품.
 2. **필터** (`selection_rules`, 결측은 탈락): 순자산(ETN 은 지표가치총액) ≥ `min_aum_krw`,
-   20일 평균 거래대금 ≥ `min_avg_value_20d_krw`, |괴리율| ≤ `max_abs_tracking_gap`(테마별 재정의 가능).
+   20일 평균 거래대금 ≥ `min_avg_value_20d_krw`, |괴리율| ≤ 기초자산별 상한(국내 `max_abs_tracking_gap_domestic`, 해외 `..._overseas`).
+   국내/해외는 KRX ETP 데이터에 구분 필드가 없어 기초지수명·상품명 키워드로 상품마다 판정한다 (`underlying_market`).
 3. **정렬**: (테마, 배율) 묶음 안에서 `prefer` 순서 — 총보수 낮은 순(결측은 뒤), 거래대금 많은 순 — 마지막은
    종목코드 (결정성). 통과 상품에만 `rank` 1, 2, … 를 매긴다.
 4. **표시**: ETN 은 발행사·만기(Open API 미제공 → "—")와 신용위험 경고. 레버리지·인버스(배율 ≠ 1)는
@@ -51,6 +52,7 @@ CANDIDATE_COLUMNS = [
     "aum",
     "avg_value_20d",
     "tracking_gap",
+    "underlying_market",
     "tracking_gap_limit",
     "expense_ratio",
     "close",
@@ -101,6 +103,24 @@ def _issuer(r: Any) -> str | None:
     return str(v) or None
 
 
+def underlying_market(underlying: Any, name: Any, rules: Any) -> str:
+    """상품별 기초자산 시장 — '해외' 또는 '국내' (domestic_keywords 우선, 해외 키워드가 없으면 국내)."""
+    hay = norm(underlying) + "|" + norm(name)
+    if any(k in hay for k in (norm(x) for x in rules.domestic_keywords) if k):
+        return "국내"
+    if any(k in hay for k in (norm(x) for x in rules.overseas_keywords) if k):
+        return "해외"
+    return "국내"
+
+
+def gap_limit_for(market: str, rules: Any) -> float:
+    return (
+        rules.max_abs_tracking_gap_overseas
+        if market == "해외"
+        else rules.max_abs_tracking_gap_domestic
+    )
+
+
 def _row_checks(r: Any, rules: Any, gap_limit: float) -> list[str]:
     fails = []
     aum, val, gap = _f(r.aum), _f(r.avg_value_20d), _f(r.tracking_gap)
@@ -121,7 +141,7 @@ def _row_checks(r: Any, rules: Any, gap_limit: float) -> list[str]:
     return fails
 
 
-def _warnings(r: Any, lev_weeks: int, leveraged_cap: float, global_gap: float) -> list[str]:
+def _warnings(r: Any, lev_weeks: int, leveraged_cap: float) -> list[str]:
     out = []
     lev = int(r.leverage)
     name = norm(r.name) + norm(r.underlying)
@@ -139,9 +159,6 @@ def _warnings(r: Any, lev_weeks: int, leveraged_cap: float, global_gap: float) -
         )
     if r.type == "ETN":
         out.append(f"ETN 발행사({_issuer(r) or '—'}) 신용위험·조기상환 조건 확인, 만기 —")
-    gap = _f(r.tracking_gap)
-    if gap is not None and abs(gap) > global_gap + 1e-12:
-        out.append(f"괴리율 {gap:+.2%} — 전역 기준 {global_gap:.0%} 초과 (테마 기준 적용)")
     return out
 
 
@@ -155,8 +172,9 @@ def screen(
         if etp is None or etp.empty:
             break
         theme = cfg.themes[theme_name]
-        gap_limit = theme.max_abs_tracking_gap or rules.max_abs_tracking_gap
         for r in match_theme(etp, theme).itertuples(index=False):
+            market = underlying_market(r.underlying, r.name, rules)
+            gap_limit = gap_limit_for(market, rules)
             fails = _row_checks(r, rules, gap_limit)
             lev = int(r.leverage)
             recs.append(
@@ -176,6 +194,7 @@ def screen(
                     "aum": _f(r.aum),
                     "avg_value_20d": _f(r.avg_value_20d),
                     "tracking_gap": _f(r.tracking_gap),
+                    "underlying_market": market,
                     "tracking_gap_limit": gap_limit,
                     "expense_ratio": _f(r.expense_ratio),
                     "close": _f(getattr(r, "close", None)),
@@ -183,9 +202,7 @@ def screen(
                     "maturity": None,  # KRX Open API 미제공
                     "max_holding_weeks": lev_weeks if lev != 1 else None,
                     "fail_reasons": "; ".join(fails),
-                    "warnings": "; ".join(
-                        _warnings(r, lev_weeks, leveraged_cap, rules.max_abs_tracking_gap)
-                    ),
+                    "warnings": "; ".join(_warnings(r, lev_weeks, leveraged_cap)),
                 }
             )
     if not recs:

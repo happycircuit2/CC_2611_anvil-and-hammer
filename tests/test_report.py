@@ -1,0 +1,148 @@
+"""PDF 보고서 (§7) — 필수 섹션·고지문·기준일/출처, 문구 규칙, 결측 허용, 동일 입력 → 동일 PDF."""
+
+from __future__ import annotations
+
+import io
+import re
+import shutil
+
+import pytest
+
+pypdf = pytest.importorskip("pypdf")
+pytest.importorskip("weasyprint")
+
+from anvil_hammer import pipeline  # noqa: E402
+from anvil_hammer.cli import EXIT_OK, main  # noqa: E402
+from anvil_hammer.report import builder  # noqa: E402
+from anvil_hammer.report.fmt import eok, num, pct  # noqa: E402
+from report_data import full_project, make_ctx, run_all  # noqa: E402
+
+
+def pdf_text(path) -> str:
+    r = pypdf.PdfReader(io.BytesIO(path.read_bytes()))
+    return "\n".join(p.extract_text() or "" for p in r.pages)
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    from conftest import REPO
+
+    root = tmp_path_factory.mktemp("report_project")
+    for name in ("config", "theses", "qualitative"):
+        shutil.copytree(REPO / name, root / name)
+    full_project(root)
+    ctx, res = run_all(root)
+    assert res.ok, res.message
+    return root, ctx
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", "", s)
+
+
+def test_pdf_created_a4_with_sections(built):
+    root, ctx = built
+    path = ctx.output_dir / "report.pdf"
+    assert path.read_bytes().startswith(b"%PDF")
+    reader = pypdf.PdfReader(io.BytesIO(path.read_bytes()))
+    assert 8 <= len(reader.pages) <= 40
+    w, h = float(reader.pages[0].mediabox.width), float(reader.pages[0].mediabox.height)
+    assert (round(w), round(h)) == (595, 842)  # A4 세로
+    text = norm(pdf_text(path))
+    for title in builder.SECTIONS[1:]:
+        assert norm(title) in text, title
+    assert "Anvil&Hammer" in text and "2026-12" in text and "2026-11-30" in text
+
+
+def test_disclaimer_and_sources_present(built):
+    _, ctx = built
+    text = norm(pdf_text(ctx.output_dir / "report.pdf"))
+    for phrase in ("투자권유아님", "데이터오류가능성", "과거성과는미래를보장하지않음"):
+        assert phrase in text
+    html = (ctx.output_dir / "report.html").read_text(encoding="utf-8")
+    assert html.count('class="src"') >= 15
+    assert all(
+        "기준일 2026-11-30" in m for m in re.findall(r'<p class="src">(.*?)</p>', html, re.S)
+    )
+    assert html.count("출처") >= html.count('class="src"')
+
+
+def test_every_table_and_chart_is_followed_by_source_line(built):
+    _, ctx = built
+    html = (ctx.output_dir / "report.html").read_text(encoding="utf-8")
+    for section in html.split("<section")[1:]:
+        if 'class="cover"' in section[:40]:
+            continue
+        assert "</table>" not in section or 'class="src"' in section
+        assert "<img" not in section or 'class="src"' in section
+
+
+def test_no_directive_wording(built):
+    _, ctx = built
+    text = pdf_text(ctx.output_dir / "report.pdf") + (ctx.output_dir / "report.html").read_text(
+        encoding="utf-8"
+    )
+    for bad in builder.FORBIDDEN_PHRASES:
+        assert bad not in text
+    assert "검토 대상" in text and "후보" in text
+
+
+def test_charts_are_300dpi_pngs(built):
+    _, ctx = built
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    imgs = sorted((ctx.output_dir / "charts").glob("*.png"))
+    assert len(imgs) >= 5
+    for p in imgs:
+        im = Image.open(p)
+        assert round(im.info["dpi"][0]) == 300, p.name
+
+
+def test_same_input_same_pdf_bytes(built):
+    root, ctx = built
+    first = (ctx.output_dir / "report.pdf").read_bytes()
+    pipeline.STAGES["report"](ctx)
+    assert (ctx.output_dir / "report.pdf").read_bytes() == first
+    # 전체 파이프라인을 새로 돌려도 (같은 캐시·설정) 같은 바이트
+    ctx2, res = run_all(root)
+    assert res.ok and (ctx2.output_dir / "report.pdf").read_bytes() == first
+
+
+def test_render_command_rebuilds_from_saved_outputs(built, capsys):
+    root, ctx = built
+    path = ctx.output_dir / "report.pdf"
+    before = path.read_bytes()
+    path.unlink()
+    assert main(["--root", str(root), "render", "--asof", "2026-11-30"]) == EXIT_OK
+    assert path.read_bytes() == before
+    import json
+
+    snap = json.loads((ctx.output_dir / "snapshot.json").read_text(encoding="utf-8"))
+    assert {"anvil", "hammer", "portfolio", "report"} <= set(
+        snap["artifacts"]
+    )  # 저장된 산출물 보존
+
+
+def test_pdf_metadata_is_fixed(built):
+    _, ctx = built
+    meta = pypdf.PdfReader(io.BytesIO((ctx.output_dir / "report.pdf").read_bytes())).metadata
+    assert meta["/CreationDate"] == meta["/ModDate"] == "D:20261130000000+00'00"
+
+
+def test_report_with_all_data_missing(project):
+    """캐시가 전혀 없어도 PDF 가 만들어지고 결측은 '—' 로 표시된다."""
+    ctx = make_ctx(project)
+    table = dict(pipeline.STAGES)
+    table["fetch"] = lambda c: None
+    res = pipeline.run("run", ctx, stages=table)
+    assert res.ok
+    text = pdf_text(ctx.output_dir / "report.pdf")
+    assert "—" in text and "결측" in text and "투자 권유 아님" in text
+
+
+def test_formatters():
+    assert pct(0.1234) == "12.3%" and pct(None) == "—" and pct(float("nan")) == "—"
+    assert pct(0.05, 1, True) == "+5.0%"
+    assert eok(12_345_000_000) == "123억" and eok(None) == "—"
+    assert num(1234.567, 1) == "1,234.6" and num(None) == "—"
