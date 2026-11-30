@@ -22,7 +22,7 @@ from typing import Any
 import jinja2
 import pandas as pd
 
-from anvil_hammer.report import charts
+from anvil_hammer.report import charts, review
 from anvil_hammer.report.data import Inputs, macro_series
 from anvil_hammer.report.fmt import FILTERS, num
 from anvil_hammer.report.fonts import FontChoice, resolve
@@ -146,8 +146,10 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     top_n = st.anvil.top_n
     score_rows = [r for r in cands if r.get("rank") is not None and r["rank"] <= top_n]
     score_rows.sort(key=lambda r: (r["rank"], str(r["ticker"])))
+    evidence = {str(r["ticker"]): r for r in inp.table("evidence")}
     for r in score_rows:
         r["chart"] = _img(out, f"scorecard_{r['ticker']}.png", charts.scorecard_chart(r))
+        r["evidence"] = evidence.get(str(r["ticker"]))
 
     # ---- 가설
     theses = [_thesis_view(t) for t in hm.get("theses") or []]
@@ -189,11 +191,30 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     cash_row = next((p for p in proposal if p["kind"] == "현금"), None)
     diff_rows = inp.table("diff")
 
-    # 체크리스트
-    pos_unrev = [p for p in positions if p.get("haircut")]
+    # 정책-여건(질문별 묶음)·보유 종목 점검(8)·사용자 체크리스트(9)
     pending_thesis = [t for t in theses if t["card_status"] == "draft"]
     drafts_auto = list(hm.get("drafts") or [])
     policy = inp.table("policy")
+    policy_groups = review.group_policy(policy)
+    proximity = st.report.stop_proximity
+    s8 = review.section8(
+        inp.table("holdings_review"),
+        inp.holdings_meta,
+        theses,
+        proximity,
+        configured=bool(st.paths.holdings and st.report.include_holdings_review),
+    )
+    drafts_dir = out / "qualitative_drafts"
+    s9 = review.section9(
+        score_rows=score_rows,
+        positions=positions,
+        evidence=evidence,
+        drafts={p.stem for p in drafts_dir.glob("*.yaml")} if drafts_dir.is_dir() else set(),
+        pending_thesis=pending_thesis,
+        drafts_auto=drafts_auto,
+        policy_groups=policy_groups,
+        states=review.active_states(theses, proximity),
+    )
 
     fetch_ds = (inp.fetch.get("datasets") or {}) if inp.fetch else {}
     ds_rows = [
@@ -234,6 +255,7 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "blocks": blocks,
         "dash_summary": hm.get("dashboard") or {},
         "policy": policy,
+        "policy_groups": policy_groups,
         "anvil": an,
         "funnel": fun,
         "score_rows": score_rows,
@@ -244,8 +266,8 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "diff_rows": diff_rows,
         "costs": pf.get("costs") or {},
         "pf_notes": pf.get("notes") or [],
-        "holdings_rows": inp.table("holdings_review"),
-        "pos_unrev": pos_unrev,
+        "s8": s8,
+        "s9": s9,
         "pending_thesis": pending_thesis,
         "ds_rows": ds_rows,
         "gate_fail_rows": gate_fail_rows,
@@ -296,7 +318,7 @@ def _params(cfg: Any) -> list[tuple[str, str]]:
     ]
 
 
-def render_html(inp: Inputs, out: Path, root: Path) -> str:
+def make_env(root: Path) -> jinja2.Environment:
     env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(templates_dir(root))),
         autoescape=jinja2.select_autoescape(["html", "j2"]),
@@ -305,10 +327,14 @@ def render_html(inp: Inputs, out: Path, root: Path) -> str:
         lstrip_blocks=True,
     )
     env.filters.update(FILTERS)
+    return env
+
+
+def render_html(inp: Inputs, out: Path, root: Path) -> str:
     ctx = build_context(inp, out)
     ctx["css"] = (templates_dir(root) / "report.css").read_text(encoding="utf-8")
     ctx["created"] = f"{inp.asof:%Y-%m-%d}{FIXED_EPOCH}"
-    return env.get_template("report.html.j2").render(**ctx)
+    return make_env(root).get_template("report.html.j2").render(**ctx)
 
 
 @contextlib.contextmanager
@@ -329,18 +355,23 @@ def _fixed_source_date(asof: date) -> Iterator[None]:
             os.environ["SOURCE_DATE_EPOCH"] = old
 
 
-def build_pdf(inp: Inputs, out: Path, root: Path) -> Path:
-    """HTML 을 만들어 `report.pdf` 로 저장한다. WeasyPrint 가 없으면 ImportError."""
+def write_pdf(html: str, out: Path, name: str, asof: date) -> Path:
+    """HTML → `out/name` (PDF 식별자는 내용 해시, 시각은 기준일로 고정). WeasyPrint 가 없으면 ImportError."""
     from weasyprint import HTML  # report 엑스트라 — 지연 import
 
-    out.mkdir(parents=True, exist_ok=True)
-    html = render_html(inp, out, root)
-    (out / "report.html").write_text(html, encoding="utf-8")
     ident = hashlib.sha256(html.encode("utf-8")).hexdigest()[:32]
-    with _fixed_source_date(inp.asof):
+    with _fixed_source_date(asof):
         pdf = HTML(string=html, base_url=str(out)).write_pdf(
             pdf_identifier=ident.encode("ascii"), uncompressed_pdf=False
         )
-    path = out / "report.pdf"
+    path = out / name
     path.write_bytes(pdf)
     return path
+
+
+def build_pdf(inp: Inputs, out: Path, root: Path) -> Path:
+    """HTML 을 만들어 `report.pdf` 로 저장한다. WeasyPrint 가 없으면 ImportError."""
+    out.mkdir(parents=True, exist_ok=True)
+    html = render_html(inp, out, root)
+    (out / "report.html").write_text(html, encoding="utf-8")
+    return write_pdf(html, out, "report.pdf", inp.asof)

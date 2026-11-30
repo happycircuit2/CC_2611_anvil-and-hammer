@@ -38,7 +38,7 @@ Contracts that later phases build on (change only with justification in the PR):
 
 - P4 (ADR-0005): `portfolio/` (`allocate`·`diff`·`costs`·`stage`) writes `tables/portfolio_*.csv` and `artifacts.portfolio` (also the next issue's diff input); `report/` (`data`·`charts`·`builder`·`stage`, templates in `templates/`) renders `report.pdf` deterministically (fixed PDF dates/id). `render` re-renders from saved snapshot/tables. Needs `.[report]`, Pango, and a Korean font — `apt-get install -y fonts-noto-cjk` (optionally `libharfbuzz-subset0`) or drop Noto Sans KR into `templates/fonts/`; `report/fonts.py` verifies Hangul glyphs for both charts and HTML and fails instead of rendering tofu.
 
-- P6 (ADR-0006): `backtest/` is a separate CLI subcommand, not a pipeline stage. It reuses `anvil.stage.screen` and `regime.assess` on `history.slice_asof(bundle, t)` (every dataset cut to ≤ t; only `forward_returns` reads later prices). Outputs `output/validation/` (contract in `docs/backtest.md`); the report shows optional 부록 B only if `manifest.data_end ≤ asof`. §10 test map: `docs/validation_matrix.md`.
+- P6 (ADR-0007): `backtest/` is a separate CLI subcommand, not a pipeline stage. It reuses `anvil.stage.screen` and `regime.assess` on `history.slice_asof(bundle, t)` (every dataset cut to ≤ t; only `forward_returns` reads later prices). Outputs `output/validation/` (contract in `docs/backtest.md`); the report shows optional 부록 B only if `manifest.data_end ≤ asof`. §10 test map: `docs/validation_matrix.md`.
 
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 

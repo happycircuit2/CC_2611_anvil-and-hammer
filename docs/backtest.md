@@ -1,6 +1,6 @@
 # 참고용 검증 — 모루 분위 백테스트 · 국면 판정 사후 검증 (P6)
 
-기준 사양 §10.3, 결정 기록 [ADR-0006](adr/0006-p6-validation.md), 테스트 대조표 [`validation_matrix.md`](validation_matrix.md).
+기준 사양 §10.3, 결정 기록 [ADR-0007](adr/0007-p6-validation.md), 테스트 대조표 [`validation_matrix.md`](validation_matrix.md).
 
 > 이 모듈은 **선택 모듈**이다. 메인 파이프라인(`pipeline.STAGES`)과 분리돼 있고, 결과는 보고서 부록 B 에
 > "참고용 검증"으로만 실린다. 과거 성과는 미래를 보장하지 않으며, 검증 결과로 매매 판단을 내리지 않는다.

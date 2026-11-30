@@ -1,0 +1,21 @@
+{
+ "status": "000",
+ "message": "정상",
+ "list": [
+  {"rcept_no": "20260320000111", "corp_cls": "Y", "corp_code": "00000001", "corp_name": "샘플전자",
+   "nm": "샘플대표", "relate": "본인", "stock_knd": "보통주",
+   "bsis_posesn_stock_co": "1,000,000", "bsis_posesn_stock_qota_rt": "20.10",
+   "trmend_posesn_stock_co": "1,010,000", "trmend_posesn_stock_qota_rt": "20.20",
+   "rm": "-", "stlm_dt": "2025-12-31"},
+  {"rcept_no": "20260320000111", "corp_cls": "Y", "corp_code": "00000001", "corp_name": "샘플전자",
+   "nm": "샘플재단", "relate": "특수관계인", "stock_knd": "보통주",
+   "bsis_posesn_stock_co": "500,000", "bsis_posesn_stock_qota_rt": "10.00",
+   "trmend_posesn_stock_co": "500,000", "trmend_posesn_stock_qota_rt": "10.00",
+   "rm": "-", "stlm_dt": "2025-12-31"},
+  {"rcept_no": "20260320000111", "corp_cls": "Y", "corp_code": "00000001", "corp_name": "샘플전자",
+   "nm": "계", "relate": "-", "stock_knd": "보통주",
+   "bsis_posesn_stock_co": "1,500,000", "bsis_posesn_stock_qota_rt": "30.10",
+   "trmend_posesn_stock_co": "1,510,000", "trmend_posesn_stock_qota_rt": "30.20",
+   "rm": "-", "stlm_dt": "2025-12-31"}
+ ]
+}

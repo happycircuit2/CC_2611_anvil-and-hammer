@@ -13,7 +13,6 @@
     border-top: 0.4pt solid #C9CED4;
   }
 }
-@page :first { margin: 0; @bottom-left { content: none; border: 0 } @bottom-right { content: none; border: 0 } }
 
 :root { --anvil: #1F3A5F; --hammer: #D9622B; --ink: #1D2733; --muted: #5B6572; --line: #DDE1E6; --soft: #F3F5F8; }
 html { font-family: "Noto Sans KR", "Noto Sans CJK KR", "Pretendard", "NanumGothic", sans-serif; font-size: 8.6pt; color: var(--ink); line-height: 1.5; }
@@ -25,6 +24,8 @@ h3 { font-size: 9.6pt; margin: 4mm 0 1.6mm; color: var(--ink); }
 p { margin: 0 0 2mm; }
 section { page-break-before: always; }
 section.flow { page-break-before: auto; }
+section.keep, div.keep { break-inside: avoid; page-break-inside: avoid; }
+h2, h3 { break-after: avoid; page-break-after: avoid; }
 .small { font-size: 7pt; color: var(--muted); }
 .src { break-before: avoid; font-size: 6.6pt; color: var(--muted); margin: 1mm 0 3.5mm; }
 .na { color: var(--muted); }
@@ -47,7 +48,11 @@ th { text-align: left; background: var(--soft); color: var(--muted); font-weight
 td { padding: 1.1mm 1.6mm; border-bottom: 0.4pt solid var(--line); vertical-align: top; }
 tr { page-break-inside: avoid; }
 td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
-tr.group td { background: var(--soft); font-weight: 600; color: var(--anvil); }
+tr.group { break-after: avoid; page-break-after: avoid; }
+tr.group td { background: var(--soft); font-weight: 600; color: var(--anvil); padding-left: 1.6mm; }
+table.policy tr:not(.group) td:first-child { padding-left: 4mm; }
+.ev { margin: 1mm 0 0; line-height: 1.45; }
+.ev a { color: var(--anvil); text-decoration: underline; }
 .tag { white-space: nowrap; display: inline-block; padding: 0 1.6mm; border-radius: 1mm; font-size: 6.6pt; border: 0.4pt solid var(--line); background: white; color: var(--muted); }
 .tag.anvil { border-color: var(--anvil); color: var(--anvil); } .tag.hammer { border-color: var(--hammer); color: var(--hammer); }
 .tag.warn { border-color: #B3261E; color: #B3261E; }
@@ -58,6 +63,7 @@ tr.group td { background: var(--soft); font-weight: 600; color: var(--anvil); }
 .kpi { border: 0.6pt solid var(--line); border-radius: 1.6mm; padding: 3mm; }
 .kpi .v { font-size: 15pt; font-weight: 700; } .kpi .l { font-size: 7pt; color: var(--muted); }
 img { max-width: 100%; display: block; }
+img.compact { max-height: 58mm; width: auto; max-width: 100%; margin: 0 auto; }
 .card { border: 0.6pt solid var(--line); border-left: 2.2pt solid var(--hammer); border-radius: 1.2mm; padding: 3mm 3.5mm; margin-bottom: 3.5mm; page-break-inside: avoid; }
 .card.anvil { border-left-color: var(--anvil); }
 .card h3 { margin-top: 0; }
