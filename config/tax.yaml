@@ -1,0 +1,6 @@
+# 비용·세금 파라미터 (사양서 §6.3)
+# 주의: 아래 값은 자리표시다. 발간 시점의 법령·세율을 확인해 갱신할 것. 보고서는 세무 판단을 하지 않는다.
+verified_at: null
+securities_transaction_tax: { kospi: null, kosdaq: null }
+etf_distribution_tax: { domestic_equity: null, other: null }
+etn_tax: null

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+.env
+data/raw/*
+data/cache/*
+output/*
+!data/raw/.gitkeep
+!data/cache/.gitkeep
+!output/.gitkeep

@@ -1,0 +1,26 @@
+# 예시 가설 카드 (사양서 §5.5). status: draft 는 사이징·보고서 비중 산정에서 제외된다.
+id: H-EXAMPLE
+title: "원화 약세 지속 가설 (예시)"
+created: 2026-11-30
+status: draft                # draft | active | closed
+direction: long              # long | short (short은 인버스 ETF/ETN으로만 구현)
+theme: usdkrw
+hypothesis: >
+  한미 금리차와 경상수지 둔화로 원/달러가 추가 상승한다.
+evidence:
+  - us_kr_rate_gap
+  - current_account_12m
+catalysts:
+  - "FOMC 2026-12"
+falsification:
+  - metric: usdkrw
+    rule: "close < 1350 for 5 days"
+  - metric: us_kr_rate_gap
+    rule: "change_3m <= -0.5"
+instrument_candidates: [usdkrw]
+entry_ref: 1430
+target: 1520
+stop: 1395
+conviction: 2
+max_holding_weeks: 26
+review_log: []

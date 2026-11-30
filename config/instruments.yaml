@@ -1,0 +1,16 @@
+# 망치 수단 매핑 (사양서 §5.7) — 종목코드 하드코딩 금지, KRX ETP 마스터에서 자동 선별
+themes:
+  kospi_beta:  { underlying_keywords: ["코스피 200", "KOSPI 200"], leverage: [1, -1, 2, -2] }
+  usdkrw:      { underlying_keywords: ["미국달러선물"], leverage: [1, -1, 2, -2] }
+  jpykrw:      { underlying_keywords: ["엔선물"], leverage: [1, -1] }
+  kr_duration: { underlying_keywords: ["국고채 10년", "국고채10년", "국채 30년"], leverage: [1] }
+  gold:        { underlying_keywords: ["금현물", "골드선물"], leverage: [1] }
+  crude:       { underlying_keywords: ["WTI"], leverage: [1, -1] }
+  us_equity:   { underlying_keywords: ["S&P500", "나스닥100"], leverage: [1] }
+  semis:       { underlying_keywords: ["반도체"], leverage: [1] }
+
+selection_rules:
+  min_aum_krw: 50_000_000_000
+  min_avg_value_20d_krw: 1_000_000_000
+  max_abs_tracking_gap: 0.01
+  prefer: [lower_expense_ratio, higher_liquidity]

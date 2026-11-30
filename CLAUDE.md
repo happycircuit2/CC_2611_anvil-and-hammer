@@ -1,0 +1,47 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Anvil & Hammer (모루와 망치): a monthly batch pipeline that produces a PDF investment *reference* report for Korean retail investors. **Anvil** = Buffett-style stock screening over KOSPI+KOSDAQ common stocks; **Hammer** = Soros-style macro theses expressed only through KRX-listed ETFs/ETNs. Not an auto-trader and not investment advice — report wording must stay "후보 / 검토 대상 / 조건 충족 여부", never buy/sell instructions.
+
+`docs/spec.md` is the single source of truth (section numbers like §4.3 in code/comments refer to it). Phase plan and per-phase model/skill/slash-command assignments: `docs/implementation_plan.md`. Design and ADRs: `docs/architecture.md`, `docs/adr/`. Docs and user-facing strings are in Korean.
+
+## Commands
+
+```bash
+pip install -e ".[dev]"            # extras: report (weasyprint), sources (pykrx, finance-datareader)
+pytest                             # pythonpath=src is set in pyproject; no install needed to test
+pytest tests/test_pit.py::test_uses_latest_amendment_known_at_asof
+pytest -m "not network"            # real-API tests must be marked @pytest.mark.network
+ruff check . && ruff format --check .
+python -m anvil_hammer run --asof 2026-11-30 [--full-rescreen] [--flash]   # or PYTHONPATH=src without install
+python -m anvil_hammer fetch --asof 2026-11-30
+python -m anvil_hammer render --asof 2026-11-30
+```
+
+CLI exit codes: 0 done, 2 config/arg error, 3 stopped at an unimplemented stage, 4 data/credential error.
+
+## Architecture
+
+Flow: `cli.main` → `config.load_config(root, **overrides)` → `pipeline.build_context` → `pipeline.run(command, ctx)`, which runs stages `fetch → anvil → hammer → portfolio → report` from the `pipeline.STAGES` table. Unbuilt stages are `_todo("P<n>", ...)` placeholders raising `StageNotImplemented`; the run stops there and still writes `output/YYYY-MM/snapshot.json` with `pending_stage`. **Implementing a phase means replacing its `_todo` entry with a real `Stage` (a `Callable[[RunContext], None]` that puts results in `ctx.artifacts`).**
+
+Contracts that later phases build on (change only with justification in the PR):
+- `config.py` — every YAML in `config/`, `theses/*.yaml`, `qualitative/*.yaml` is a pydantic v2 model with `extra="forbid"`, `frozen=True`. Adding a YAML key requires adding the model field. Cross-field rules live in validators (anvil weights sum to 1, regime weights sum to 1, thesis `stop < entry_ref < target` for long / reversed for short, `g_term < r_floor`). Risk-preset sizing limits (§5.6 table) are `hammer_rules.sizing.presets`, exposed as `AppConfig.preset`.
+- `data/base.py` — each source is a `DataSource` subclass (`name`, `dataset`, `schema`, implement `_fetch`) returning a frame normalized to a common schema. `FallbackChain` tries sources in priority order and only falls through on `MissingCredentialError`, `DataSourceError`, `SchemaError`; any other exception is treated as a bug and propagates. Adapters must wrap HTTP/format failures in `DataSourceError`. All-fail → `DataUnavailable` (report shows "—").
+- `data/schemas.py` — the five §3.3 schemas (prices, fundamentals, corp_actions, macro, etp_master). Extra columns allowed. `fundamentals` primary key includes `rcept_dt` so every amendment is stored.
+- `data/pit.py` — `point_in_time(df, asof)` is the only sanctioned way to read fundamentals: keeps `rcept_dt <= asof` and the latest amendment per (ticker, fiscal_year, fiscal_q). Never key financials by fiscal period end.
+- `data/store.py` — `RawStore` keeps raw responses at `data/raw/{source}/{YYYYMMDD}/` for reproducibility; `ParquetCache` at `data/cache/{dataset}/{YYYYMMDD}.parquet`.
+
+Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
+
+## Rules specific to this repo
+
+- Determinism is an acceptance criterion: same inputs → same outputs. No randomness, no run timestamps in artifacts, stable sorts (`kind="mergesort"`), key-sorted JSON.
+- Default test runs must pass offline: put recorded API responses under `tests/fixtures/`; tests use the `project` fixture (copies config/theses/qualitative into tmp) so they never write into the repo's `output/`.
+- API keys come only from env vars `DART_API_KEY`, `ECOS_API_KEY`, `FRED_API_KEY`, `KRX_API_KEY` via `config.get_api_key`. DART/ECOS/FRED put the key in the URL, so mask it in any logged URL, exception, or raw-file name. KRX Open API uses the `AUTH_KEY` header.
+- FreeSIS (margin debt, investor deposits) and the customs site were unreachable from the cloud container; those indicators use `source: manual` CSVs, exports come from ECOS. See `docs/data_sources.md`.
+- Instruments are never hard-coded by ticker; Hammer picks ETFs/ETNs from the KRX ETP master by `config/instruments.yaml` keywords and selection rules.
+- Tax values in `config/tax.yaml` are placeholders to be verified at publication time; the report never gives tax judgments.
+- Branching: integration branch is `main`; each phase works on `claude/p<N>-<slug>` and opens a draft PR into `main`. When a phase finishes, update its status in `docs/implementation_plan.md`.

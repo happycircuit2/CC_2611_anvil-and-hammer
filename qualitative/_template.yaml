@@ -1,0 +1,15 @@
+# 모루 정성 체크리스트 템플릿 (사양서 §4.6)
+# 파일명을 qualitative/{ticker}.yaml 로 복사해 작성한다. 판정 필드는 코드가 자동 기입하지 않는다.
+ticker: "000000"
+reviewed_at: null
+circle_of_competence: null       # 3문장으로 사업 설명 가능? true/false
+business_summary: ""
+moat_type: []                    # brand, cost, network, switching, regulatory
+moat_durable_10y: null
+pricing_power: null              # low | medium | high
+management_candor: null
+capital_allocation: null         # good | fair | poor
+governance_risk: null            # low | medium | high
+value_up_disclosure: null        # 자동 채움 가능
+sell_triggers: []                # 미리 적어 두는 매도 조건
+notes: ""

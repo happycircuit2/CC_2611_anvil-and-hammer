@@ -1,0 +1,64 @@
+# Anvil & Hammer 기본 설정 (사양서 §9)
+asof: 2026-11-30
+cadence: monthly                  # monthly | flash
+full_rescreen_months: [4, 6, 9, 12]
+risk_preset: balanced             # conservative | balanced | aggressive
+
+universe:
+  markets: [KOSPI, KOSDAQ]
+  include_preferred: false
+  min_value_20d_krw: 1_000_000_000
+  min_listing_years: 3
+  exclude_spac: true
+  exclude_reits: true
+  financials_separate_track: true
+
+anvil:
+  n_years: 5
+  top_n: 20
+  sector_neutral: true
+  per_stock_cap: 0.15
+  per_sector_cap: 0.30
+  min_holdings: 8
+  unreviewed_qualitative_haircut: 0.5   # 정성 검토 미완료 종목 비중 감액률 (§6.1)
+  valuation:
+    equity_premium: 0.04
+    r_floor: 0.08
+    g_cap: 0.05
+    g_term: 0.015
+    maintenance_capex: "min(capex, dep_amort)"   # 또는 "dep_amort * k"
+    maintenance_capex_k: 1.0
+    margin_of_safety_badge: 0.25
+
+hammer:
+  enabled: true
+  zscore_window_years: 10
+  imbalance_z: 2.0
+  min_asymmetry_R: 3.0
+  leveraged_max_holding_weeks: 8
+
+cash_target: { risk_on: 0.05, neutral: 0.10, risk_off: 0.20 }
+
+costs:
+  commission: 0.00015
+  tax_params_file: "config/tax.yaml"
+
+report:
+  font: "Noto Sans KR"
+  output_dir: "output/{asof:%Y-%m}"
+  include_holdings_review: true
+  colors: { anvil: "#1F3A5F", hammer: "#D9622B" }
+
+paths:
+  raw: "data/raw"
+  cache: "data/cache"
+  theses: "theses"
+  qualitative: "qualitative"
+  holdings: null                  # 예: "holdings.csv" (선택)
+
+api_keys_env: { dart: DART_API_KEY, ecos: ECOS_API_KEY, fred: FRED_API_KEY, krx: KRX_API_KEY }
+
+calendar:                         # 매년 확인해 갱신 (사양서 §8.3)
+  bok_mpc: []                     # 금통위 일정 (YYYY-MM-DD)
+  fomc: []
+  disclosure_deadlines: []

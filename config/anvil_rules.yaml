@@ -1,0 +1,29 @@
+# 모루 관문·점수 (사양서 §4.3, §4.4)
+gates:
+  roe_mean_min: 0.12            # Q1
+  loss_years_max: 0             # 최근 N년 적자 연도 수
+  net_debt_to_ebitda_max: 2.0   # F1 (순현금 기업은 자동 통과)
+  interest_coverage_min: 5.0    # F2
+  ocf_to_ni_min: 0.8            # C2
+  owner_earnings_positive: true
+  share_dilution_max: 0.10      # M2, N년 누적 +10% 초과 희석 시 탈락
+
+financial_gates:                # 금융업 별도 트랙 (은행·보험·증권·지주)
+  roe_mean_min: 0.08
+  roe_std_max: 0.04
+  pbr_max: 1.5
+  dividend_streak_min_years: 3
+
+weights:
+  quality: 0.35   # Q1~Q5
+  cash: 0.15      # C1, C2
+  safety: 0.10    # F1, F2
+  steward: 0.15   # M1~M3
+  value: 0.25     # V1~V4
+
+metric_groups:
+  quality: [Q1, Q2, Q3, Q4, Q5]
+  cash: [C1, C2]
+  safety: [F1, F2]
+  steward: [M1, M2, M3]
+  value: [V1, V2, V3, V4]

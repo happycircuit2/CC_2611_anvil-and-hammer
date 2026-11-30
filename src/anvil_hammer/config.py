@@ -1,0 +1,440 @@
+"""설정 로딩과 검증 (사양서 §9).
+
+모든 YAML 설정은 pydantic v2 모델로 검증한다. 알 수 없는 키는 오타를 잡기 위해 거부한다
+(`extra="forbid"`). API 키 값은 설정에 담지 않고 환경변수 이름만 담는다.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import date
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from anvil_hammer.errors import ConfigError, MissingCredentialError
+
+RiskPresetName = Literal["conservative", "balanced", "aggressive"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# --------------------------------------------------------------------------- settings.yaml
+class UniverseConfig(_Strict):
+    markets: list[Literal["KOSPI", "KOSDAQ"]] = ["KOSPI", "KOSDAQ"]
+    include_preferred: bool = False
+    min_value_20d_krw: int = Field(1_000_000_000, ge=0)
+    min_listing_years: int = Field(3, ge=0)
+    exclude_spac: bool = True
+    exclude_reits: bool = True
+    financials_separate_track: bool = True
+
+
+class ValuationConfig(_Strict):
+    equity_premium: float = Field(0.04, ge=0)
+    r_floor: float = Field(0.08, gt=0)
+    g_cap: float = 0.05
+    g_term: float = 0.015
+    maintenance_capex: Literal["min(capex, dep_amort)", "dep_amort * k"] = "min(capex, dep_amort)"
+    maintenance_capex_k: float = Field(1.0, gt=0)
+    margin_of_safety_badge: float = 0.25
+
+    @model_validator(mode="after")
+    def _terminal_below_discount(self) -> ValuationConfig:
+        if self.g_term >= self.r_floor:
+            raise ValueError("g_term 은 r_floor 보다 작아야 한다 (TV 분모 r − g_term > 0)")
+        return self
+
+
+class AnvilConfig(_Strict):
+    n_years: int = Field(5, ge=3)
+    top_n: int = Field(20, ge=1)
+    sector_neutral: bool = True
+    per_stock_cap: float = Field(0.15, gt=0, le=1)
+    per_sector_cap: float = Field(0.30, gt=0, le=1)
+    min_holdings: int = Field(8, ge=1)
+    unreviewed_qualitative_haircut: float = Field(0.5, ge=0, le=1)
+    valuation: ValuationConfig = ValuationConfig()
+
+
+class HammerConfig(_Strict):
+    enabled: bool = True
+    zscore_window_years: int = Field(10, ge=1)
+    imbalance_z: float = Field(2.0, gt=0)
+    min_asymmetry_R: float = Field(3.0, gt=0)
+    leveraged_max_holding_weeks: int = Field(8, ge=1)
+
+
+class CashTarget(_Strict):
+    risk_on: float = Field(0.05, ge=0, le=1)
+    neutral: float = Field(0.10, ge=0, le=1)
+    risk_off: float = Field(0.20, ge=0, le=1)
+
+
+class CostsConfig(_Strict):
+    commission: float = Field(0.00015, ge=0)
+    tax_params_file: str = "config/tax.yaml"
+
+
+class ReportConfig(_Strict):
+    font: str = "Noto Sans KR"
+    output_dir: str = "output/{asof:%Y-%m}"
+    include_holdings_review: bool = True
+    colors: dict[str, str] = {"anvil": "#1F3A5F", "hammer": "#D9622B"}
+
+
+class PathsConfig(_Strict):
+    raw: str = "data/raw"
+    cache: str = "data/cache"
+    theses: str = "theses"
+    qualitative: str = "qualitative"
+    holdings: str | None = None
+
+
+class CalendarConfig(_Strict):
+    bok_mpc: list[date] = []
+    fomc: list[date] = []
+    disclosure_deadlines: list[date] = []
+
+
+class Settings(_Strict):
+    asof: date
+    cadence: Literal["monthly", "flash"] = "monthly"
+    full_rescreen_months: list[int] = [4, 6, 9, 12]
+    risk_preset: RiskPresetName = "balanced"
+    universe: UniverseConfig = UniverseConfig()
+    anvil: AnvilConfig = AnvilConfig()
+    hammer: HammerConfig = HammerConfig()
+    cash_target: CashTarget = CashTarget()
+    costs: CostsConfig = CostsConfig()
+    report: ReportConfig = ReportConfig()
+    paths: PathsConfig = PathsConfig()
+    api_keys_env: dict[str, str] = {
+        "dart": "DART_API_KEY",
+        "ecos": "ECOS_API_KEY",
+        "fred": "FRED_API_KEY",
+        "krx": "KRX_API_KEY",
+    }
+    calendar: CalendarConfig = CalendarConfig()
+
+    @field_validator("full_rescreen_months")
+    @classmethod
+    def _months(cls, v: list[int]) -> list[int]:
+        if any(m < 1 or m > 12 for m in v):
+            raise ValueError("full_rescreen_months 는 1~12 사이여야 한다")
+        return sorted(set(v))
+
+
+# --------------------------------------------------------------------------- anvil_rules.yaml
+class AnvilGates(_Strict):
+    roe_mean_min: float = 0.12
+    loss_years_max: int = Field(0, ge=0)
+    net_debt_to_ebitda_max: float = 2.0
+    interest_coverage_min: float = 5.0
+    ocf_to_ni_min: float = 0.8
+    owner_earnings_positive: bool = True
+    share_dilution_max: float = 0.10
+
+
+class FinancialGates(_Strict):
+    roe_mean_min: float = 0.08
+    roe_std_max: float = 0.04
+    pbr_max: float = 1.5
+    dividend_streak_min_years: int = 3
+
+
+class AnvilWeights(_Strict):
+    quality: float = 0.35
+    cash: float = 0.15
+    safety: float = 0.10
+    steward: float = 0.15
+    value: float = 0.25
+
+    @model_validator(mode="after")
+    def _sum_to_one(self) -> AnvilWeights:
+        total = self.quality + self.cash + self.safety + self.steward + self.value
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"모루 가중치 합은 1 이어야 한다 (현재 {total:.4f})")
+        return self
+
+
+class AnvilRules(_Strict):
+    gates: AnvilGates = AnvilGates()
+    financial_gates: FinancialGates = FinancialGates()
+    weights: AnvilWeights = AnvilWeights()
+    metric_groups: dict[str, list[str]]
+
+    @model_validator(mode="after")
+    def _groups_match_weights(self) -> AnvilRules:
+        if set(self.metric_groups) != set(AnvilWeights.model_fields):
+            raise ValueError("metric_groups 키는 weights 키와 같아야 한다")
+        return self
+
+
+# --------------------------------------------------------------------------- hammer_rules.yaml
+class IndicatorDef(_Strict):
+    id: str
+    source: Literal["ecos", "fred", "krx", "dart", "manual"] | None = None
+    series: str | None = None
+    derived: str | None = None
+
+    @model_validator(mode="after")
+    def _source_or_derived(self) -> IndicatorDef:
+        if (self.source is None) == (self.derived is None):
+            raise ValueError(f"지표 {self.id}: source 와 derived 중 정확히 하나만 지정")
+        return self
+
+
+class ZScoreRules(_Strict):
+    window_years: int = 10
+    imbalance_abs_z: float = 2.0
+    change_windows_months: list[int] = [1, 3, 12]
+
+
+class RegimeRules(_Strict):
+    thresholds: dict[Literal["risk_on_below", "risk_off_above"], float]
+    weights: dict[str, float]
+
+    @model_validator(mode="after")
+    def _check(self) -> RegimeRules:
+        if self.thresholds["risk_on_below"] >= self.thresholds["risk_off_above"]:
+            raise ValueError("risk_on_below < risk_off_above 이어야 한다")
+        if abs(sum(self.weights.values()) - 1.0) > 1e-9:
+            raise ValueError("국면 가중치 합은 1 이어야 한다")
+        return self
+
+
+class StageRules(_Strict):
+    crowding_z_extreme: float = 2.0
+    trend_ma_days: int = 200
+
+
+class RiskPreset(_Strict):
+    """가설 사이징 한도 (사양서 §5.6 표)."""
+
+    base: float = Field(gt=0, le=1)
+    per_thesis_cap: float = Field(gt=0, le=1)
+    loss_per_thesis: float = Field(gt=0, le=1)
+    hammer_total_cap: float = Field(ge=0, le=1)
+    leveraged_cap: float = Field(ge=0, le=1)
+    correlated_cap: float = Field(ge=0, le=1)
+
+
+class SizingRules(_Strict):
+    conv_mult: dict[int, float]
+    stage_mult: dict[int, float]
+    asym_divisor: float = Field(3.0, gt=0)
+    presets: dict[RiskPresetName, RiskPreset]
+
+    @model_validator(mode="after")
+    def _keys(self) -> SizingRules:
+        if set(self.conv_mult) != {0, 1, 2, 3}:
+            raise ValueError("conv_mult 키는 0~3")
+        if set(self.stage_mult) != {0, 1, 2, 3}:
+            raise ValueError("stage_mult 키는 0~3")
+        if set(self.presets) != {"conservative", "balanced", "aggressive"}:
+            raise ValueError("presets 는 conservative/balanced/aggressive 모두 필요")
+        return self
+
+
+class HammerRules(_Strict):
+    indicators: dict[str, list[IndicatorDef]]
+    zscore: ZScoreRules = ZScoreRules()
+    regime: RegimeRules
+    stages: StageRules = StageRules()
+    sizing: SizingRules
+
+    def indicator_ids(self) -> list[str]:
+        ids = [d.id for block in self.indicators.values() for d in block]
+        dupes = {i for i in ids if ids.count(i) > 1}
+        if dupes:
+            raise ConfigError(f"중복 지표 id: {sorted(dupes)}")
+        return ids
+
+
+# --------------------------------------------------------------------------- instruments.yaml
+class ThemeDef(_Strict):
+    underlying_keywords: list[str] = Field(min_length=1)
+    leverage: list[Literal[1, -1, 2, -2]] = Field(min_length=1)
+
+
+class SelectionRules(_Strict):
+    min_aum_krw: int = 50_000_000_000
+    min_avg_value_20d_krw: int = 1_000_000_000
+    max_abs_tracking_gap: float = 0.01
+    prefer: list[Literal["lower_expense_ratio", "higher_liquidity"]] = [
+        "lower_expense_ratio",
+        "higher_liquidity",
+    ]
+
+
+class Instruments(_Strict):
+    themes: dict[str, ThemeDef]
+    selection_rules: SelectionRules = SelectionRules()
+
+
+# --------------------------------------------------------------------------- theses / qualitative
+class FalsificationRule(_Strict):
+    metric: str
+    rule: str  # 파서는 P3에서 구현 (예: "close < 1350 for 5 days", "change_3m <= -0.5")
+
+
+class ReviewLogEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    date: date
+    status: str
+
+
+class ThesisCard(_Strict):
+    id: str
+    title: str
+    created: date
+    status: Literal["draft", "active", "closed"]
+    direction: Literal["long", "short"]
+    theme: str
+    hypothesis: str
+    evidence: list[str] = []
+    catalysts: list[str] = []
+    falsification: list[FalsificationRule] = Field(min_length=1)
+    instrument_candidates: list[str] = []
+    entry_ref: float
+    target: float
+    stop: float
+    conviction: Literal[0, 1, 2, 3]
+    max_holding_weeks: int = Field(ge=1)
+    review_log: list[ReviewLogEntry] = []
+
+    @model_validator(mode="after")
+    def _price_order(self) -> ThesisCard:
+        lo, hi = (self.stop, self.target) if self.direction == "long" else (self.target, self.stop)
+        if not lo < self.entry_ref < hi:
+            raise ValueError(
+                f"{self.id}: {self.direction} 가설은 "
+                + (
+                    "stop < entry_ref < target"
+                    if self.direction == "long"
+                    else "target < entry_ref < stop"
+                )
+                + " 이어야 한다"
+            )
+        return self
+
+
+class QualitativeReview(_Strict):
+    ticker: str = Field(pattern=r"^\d{6}$|^[0-9A-Z]{6}$")
+    reviewed_at: date | None = None
+    circle_of_competence: bool | None = None
+    business_summary: str = ""
+    moat_type: list[Literal["brand", "cost", "network", "switching", "regulatory"]] = []
+    moat_durable_10y: bool | None = None
+    pricing_power: Literal["low", "medium", "high"] | None = None
+    management_candor: bool | None = None
+    capital_allocation: Literal["good", "fair", "poor"] | None = None
+    governance_risk: Literal["low", "medium", "high"] | None = None
+    value_up_disclosure: bool | None = None
+    sell_triggers: list[str] = []
+    notes: str = ""
+
+    @property
+    def is_complete(self) -> bool:
+        """판정 필드가 모두 채워졌는지 (미완료 종목은 §6.1에 따라 비중 감액)."""
+        required = (
+            self.reviewed_at,
+            self.circle_of_competence,
+            self.moat_durable_10y,
+            self.pricing_power,
+            self.management_candor,
+            self.capital_allocation,
+            self.governance_risk,
+        )
+        return all(v is not None for v in required)
+
+
+# --------------------------------------------------------------------------- 로더
+class AppConfig(_Strict):
+    settings: Settings
+    anvil_rules: AnvilRules
+    hammer_rules: HammerRules
+    instruments: Instruments
+    root: Path
+
+    @property
+    def preset(self) -> RiskPreset:
+        return self.hammer_rules.sizing.presets[self.settings.risk_preset]
+
+    def path(self, rel: str) -> Path:
+        p = Path(rel)
+        return p if p.is_absolute() else self.root / p
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    try:
+        with path.open(encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+    except FileNotFoundError as exc:
+        raise ConfigError(f"설정 파일 없음: {path}") from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"YAML 파싱 실패: {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"최상위가 매핑이 아님: {path}")
+    return data
+
+
+def _build(model: type[BaseModel], path: Path, overrides: dict[str, Any] | None = None):
+    data = _read_yaml(path)
+    if overrides:
+        data.update(overrides)
+    try:
+        return model.model_validate(data)
+    except ValueError as exc:  # pydantic.ValidationError 는 ValueError 하위
+        raise ConfigError(f"{path.name} 검증 실패:\n{exc}") from exc
+
+
+def load_config(root: str | Path = ".", **settings_overrides: Any) -> AppConfig:
+    """`root/config/*.yaml` 을 읽어 검증된 `AppConfig` 를 돌려준다.
+
+    `settings_overrides` 는 CLI 인자(asof, cadence 등)로 settings.yaml 값을 덮어쓴다.
+    """
+    root = Path(root).resolve()
+    cfg_dir = root / "config"
+    app = AppConfig(
+        settings=_build(Settings, cfg_dir / "settings.yaml", settings_overrides),
+        anvil_rules=_build(AnvilRules, cfg_dir / "anvil_rules.yaml"),
+        hammer_rules=_build(HammerRules, cfg_dir / "hammer_rules.yaml"),
+        instruments=_build(Instruments, cfg_dir / "instruments.yaml"),
+        root=root,
+    )
+    app.hammer_rules.indicator_ids()  # 중복 검사
+    return app
+
+
+def load_theses(directory: str | Path) -> list[ThesisCard]:
+    """가설 카드 YAML 전부를 id 순으로 정렬해 읽는다 (결정성)."""
+    cards = [_build(ThesisCard, p) for p in sorted(Path(directory).glob("*.yaml"))]
+    ids = [c.id for c in cards]
+    if len(ids) != len(set(ids)):
+        raise ConfigError(f"가설 카드 id 중복: {ids}")
+    return sorted(cards, key=lambda c: c.id)
+
+
+def load_qualitative(directory: str | Path) -> dict[str, QualitativeReview]:
+    """`_` 로 시작하는 템플릿 파일은 건너뛴다."""
+    out: dict[str, QualitativeReview] = {}
+    for p in sorted(Path(directory).glob("*.yaml")):
+        if p.name.startswith("_"):
+            continue
+        review = _build(QualitativeReview, p)
+        out[review.ticker] = review
+    return out
+
+
+def get_api_key(env_name: str) -> str:
+    """환경변수에서 API 키를 읽는다. 없거나 비어 있으면 `MissingCredentialError`."""
+    value = os.environ.get(env_name, "").strip()
+    if not value:
+        raise MissingCredentialError(env_name)
+    return value

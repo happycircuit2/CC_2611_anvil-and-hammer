@@ -1,0 +1,63 @@
+# 망치 규칙 (사양서 §5.2, §5.3, §5.6)
+indicators:                      # 대시보드 지표 id → 원천·시리즈 (P1/P3에서 시리즈 코드 확정)
+  rates:
+    - { id: bok_base_rate, source: ecos }
+    - { id: fed_funds, source: fred, series: FEDFUNDS }
+    - { id: us_kr_rate_gap, derived: "fed_funds - bok_base_rate" }
+    - { id: ktb_3y, source: ecos }
+    - { id: ktb_10y, source: ecos }
+    - { id: ktb_term_spread, derived: "ktb_10y - ktb_3y" }
+  fx_external:
+    - { id: usdkrw, source: ecos }
+    - { id: dxy, source: fred, series: DTWEXBGS }
+    - { id: jpykrw, source: ecos }
+    - { id: current_account_12m, source: ecos }
+    - { id: fx_reserves, source: ecos }
+    - { id: foreign_net_buy_20d, source: krx }
+  growth:
+    - { id: exports_yoy, source: ecos }
+    - { id: semis_exports_yoy, source: ecos }
+    - { id: copper, source: fred, series: PCOPPUSDM }
+  inflation:
+    - { id: kr_cpi_yoy, source: ecos }
+    - { id: us_cpi_yoy, source: fred, series: CPIAUCSL }
+    - { id: wti, source: fred, series: DCOILWTICO }
+  credit_liquidity:
+    - { id: household_credit_yoy, source: ecos }
+    - { id: m2_yoy, source: ecos }
+    - { id: margin_debt_to_mktcap, source: manual }   # FreeSIS 접근 불가 시 수동 CSV
+    - { id: investor_deposits, source: manual }
+  sentiment_valuation:
+    - { id: kospi_pbr, source: krx }
+    - { id: kospi_per, source: krx }
+    - { id: kospi_200dma_gap, source: krx }
+    - { id: vkospi, source: krx }
+    - { id: retail_net_buy_concentration, source: krx }
+    - { id: leveraged_etf_value_share, source: krx }
+
+zscore:
+  window_years: 10
+  imbalance_abs_z: 2.0
+  change_windows_months: [1, 3, 12]
+
+regime:
+  thresholds: { risk_on_below: 40, risk_off_above: 60 }
+  weights:
+    trend_down: 0.25
+    vkospi_z: 0.20
+    rate_spike: 0.20
+    fx_spike_z: 0.20
+    foreign_selling_z: 0.15
+
+stages:                          # 붐-버스트 단계 (§5.3 b)
+  crowding_z_extreme: 2.0
+  trend_ma_days: 200
+
+sizing:
+  conv_mult: { 0: 0.0, 1: 0.5, 2: 1.0, 3: 1.5 }
+  stage_mult: { 0: 1.0, 1: 1.0, 2: 0.0, 3: 0.5 }
+  asym_divisor: 3.0              # asym_mult = clip(R / 3, 0, 1)
+  presets:
+    conservative: { base: 0.03, per_thesis_cap: 0.05, loss_per_thesis: 0.005, hammer_total_cap: 0.10, leveraged_cap: 0.00, correlated_cap: 0.06 }
+    balanced:     { base: 0.05, per_thesis_cap: 0.08, loss_per_thesis: 0.010, hammer_total_cap: 0.20, leveraged_cap: 0.05, correlated_cap: 0.12 }
+    aggressive:   { base: 0.07, per_thesis_cap: 0.12, loss_per_thesis: 0.015, hammer_total_cap: 0.25, leveraged_cap: 0.10, correlated_cap: 0.15 }
