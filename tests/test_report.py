@@ -185,3 +185,46 @@ def test_source_date_epoch_is_fixed_while_rendering(built, monkeypatch):
     pipeline.STAGES["report"](ctx)
     assert seen == ["1795996800"]
     assert os.environ["SOURCE_DATE_EPOCH"] == "123"  # 기존 값 복원
+
+
+def test_chart_and_html_use_the_same_korean_font(built):
+    """차트·HTML 폰트가 같은 해석 결과이고 실제로 한글 글리프를 갖는다 (두부 글자 방지)."""
+    from matplotlib import pyplot as plt
+
+    from anvil_hammer.report import fonts
+
+    _, ctx = built
+    choice = builder.resolve_font(ctx)
+    assert fonts.has_hangul(choice.path)
+    assert plt.rcParams["font.family"] == [choice.family]
+    html = (ctx.output_dir / "report.html").read_text(encoding="utf-8")
+    assert f'font-family: "{choice.family}"' in html
+
+
+def test_font_without_hangul_fails_loudly(tmp_path, monkeypatch):
+    from matplotlib import font_manager
+
+    from anvil_hammer.report import fonts
+
+    latin = font_manager.findfont("DejaVu Sans")
+    assert not fonts.has_hangul(latin)  # 라틴 전용 폰트는 한글 글리프가 없다
+    monkeypatch.setattr(fonts, "has_hangul", lambda path: False)
+    fonts.resolve.cache_clear()
+    try:
+        with pytest.raises(fonts.FontUnavailable, match="fonts-noto-cjk"):
+            fonts.resolve("Nonexistent", None)
+    finally:
+        fonts.resolve.cache_clear()
+
+
+def test_project_font_dir_is_preferred(tmp_path):
+    import shutil
+
+    from anvil_hammer.report import fonts
+
+    src = fonts.resolve().path
+    if not src.lower().endswith((".ttf", ".otf")):
+        pytest.skip("시스템 한글 폰트가 .ttc 라 폴더 복사 시나리오를 만들 수 없음")
+    shutil.copy(src, tmp_path / "K.ttf" if src.lower().endswith(".ttf") else tmp_path / "K.otf")
+    choice = fonts.resolve("무관", str(tmp_path))
+    assert choice.bundled and choice.path.startswith(str(tmp_path))

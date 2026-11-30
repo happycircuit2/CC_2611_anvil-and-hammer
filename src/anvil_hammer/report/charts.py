@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import functools
 import io
 import logging
 from typing import Any
@@ -17,31 +16,19 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from matplotlib import font_manager  # noqa: E402
 
 log = logging.getLogger(__name__)
 
 DPI = 300
 ANVIL, HAMMER, CASH = "#1F3A5F", "#D9622B", "#8A8F98"
 INK, MUTED, GRID = "#1D2733", "#5B6572", "#E3E6EA"
-FONT_CANDIDATES = ["Noto Sans KR", "Noto Sans CJK KR", "Pretendard", "NanumGothic", "Malgun Gothic"]
 
 
-@functools.lru_cache(maxsize=4)
-def korean_font(preferred: str | None = None) -> str | None:
-    have = {f.name for f in font_manager.fontManager.ttflist}
-    for name in ([preferred] if preferred else []) + FONT_CANDIDATES:
-        if name in have:
-            return name
-    log.warning("한글 폰트를 찾지 못함 (Noto Sans KR 설치 필요) — 차트 글자가 깨질 수 있음")
-    return None
-
-
-def setup(preferred: str | None = None) -> None:
-    font = korean_font(preferred)
+def setup(font: str) -> None:
+    """차트 폰트 설정. `font` 는 `fonts.resolve()` 가 한글 글리프를 확인한 가족 이름."""
     plt.rcParams.update(
         {
-            "font.family": [font] if font else ["sans-serif"],
+            "font.family": [font],
             "axes.unicode_minus": False,
             "axes.edgecolor": GRID,
             "axes.labelcolor": MUTED,

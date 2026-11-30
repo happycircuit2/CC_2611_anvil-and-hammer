@@ -8,6 +8,8 @@
 <meta name="dcterms.created" content="{{ created }}">
 <meta name="dcterms.modified" content="{{ created }}">
 <style>{{ css | safe }}</style>
+<style>{% if font.bundled %}@font-face { font-family: "{{ font.family }}"; src: url("{{ font_uri }}"); }
+{% endif %}html { font-family: "{{ font.family }}", sans-serif; }</style>
 </head>
 <body>
 

@@ -33,6 +33,11 @@
 8. **결정성.** PDF 의 생성·수정 시각을 기준일 자정(UTC)으로 고정(`dcterms.created/modified`), PDF 식별자를 HTML 해시로 고정,
    PNG `Software` 메타 제거, 입력 순서·정렬 고정 → 같은 입력·같은 환경(폰트·라이브러리 버전)에서 **바이트 동일**.
    라이브러리/폰트가 바뀌면 바이트는 달라질 수 있으므로 텍스트 비교도 함께 검증한다.
+9a. **폰트는 한 곳에서 해석한다** (`report/fonts.py`). 프로젝트 `templates/fonts/*.{ttf,otf}` → 설치된 선호 폰트(`report.font`, Noto Sans KR, Noto Sans CJK KR, Pretendard, NanumGothic, Malgun Gothic)
+    → 한글 글리프를 가진 그 밖의 설치 폰트 순이며, 후보마다 한글 글리프(`모루와망치한글`)를 실제로 확인한다. 차트(matplotlib `font.family`)와 HTML(`font-family`, 프로젝트 폰트면 `@font-face`)이 같은 결과를 쓴다.
+    한글 폰트가 하나도 없으면 두부(□) 글자 PDF 를 조용히 만들지 않고 `FontUnavailable` 로 실패한다.
+    **설치**: `apt-get install -y fonts-noto-cjk` (Debian/Ubuntu, WeasyPrint 경고 제거용으로 `libharfbuzz-subset0` 도 권장) 또는 `templates/fonts/` 에 Noto Sans KR `.ttf/.otf` 를 둔다.
+9b. **PDF 바이트는 시계에 의존하지 않는다**: 렌더 동안 `SOURCE_DATE_EPOCH` 를 기준일로 고정해 fontTools 가 서브셋 폰트 `head.modified` 에 현재 시각을 쓰지 않게 한다(호출 후 복원, 프로세스 전역이라 단일 스레드 전제).
 9. **`render` 는 산출물을 지우지 않는다.** 단독 `render` 는 읽은 `fetch/anvil/hammer/portfolio` 산출물을 `ctx.artifacts` 에 되돌려
    snapshot.json 이 그대로 보존되게 한다.
 10. **데이터 계층 최소 수정 1건.** pykrx 는 `import` 시점에 KRX 로그인을 하므로 로그인 응답이 깨지면(실제로 한 번 발생: JSON 디코드 오류)

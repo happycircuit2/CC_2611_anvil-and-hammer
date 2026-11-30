@@ -25,6 +25,7 @@ import pandas as pd
 from anvil_hammer.report import charts
 from anvil_hammer.report.data import Inputs, macro_series
 from anvil_hammer.report.fmt import FILTERS, num
+from anvil_hammer.report.fonts import FontChoice, resolve
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,11 @@ FIXED_EPOCH = "T00:00:00+00:00"
 REPO_TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
 
 
+def resolve_font(ctx: Any) -> FontChoice:
+    cfg = ctx.config
+    return resolve(cfg.settings.report.font, str(templates_dir(cfg.root) / "fonts"))
+
+
 def templates_dir(root: Path) -> Path:
     for p in (root / "templates", REPO_TEMPLATES):
         if (p / "report.html.j2").is_file():
@@ -95,7 +101,8 @@ def _thesis_view(t: dict[str, Any]) -> dict[str, Any]:
 def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     cfg = inp.ctx.config
     st = cfg.settings
-    charts.setup(st.report.font)
+    font = resolve_font(inp.ctx)
+    charts.setup(font.family)
     hm, an, pf = inp.hammer, inp.anvil, inp.portfolio
     w = pf.get("weights") or {}
     reg = hm.get("regime") or {}
@@ -244,6 +251,8 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "instruments": (hm.get("instruments") or {}),
         "inst_themes": (hm.get("instruments") or {}).get("themes") or {},
         "params": _params(cfg),
+        "font": font,
+        "font_uri": Path(font.path).as_uri(),
         "pdict": {
             "margin_badge": f"{st.anvil.valuation.margin_of_safety_badge:.0%}",
             "haircut": f"{st.anvil.unreviewed_qualitative_haircut:.0%}",
