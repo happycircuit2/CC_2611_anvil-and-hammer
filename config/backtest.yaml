@@ -1,0 +1,52 @@
+# 참고용 검증 — 모루 분위 백테스트 · 국면 판정 사후 검증 (사양서 §10.3, docs/backtest.md)
+# 메인 보고서 파이프라인과 분리된 선택 모듈 설정. 실행: python -m anvil_hammer backtest
+# 과최적화 방지: 보고서 부록에는 아래 '기본값' 결과만 싣는다. sweep.variants 는 미리 정한 대안이며 결과는
+# output/validation/tables/anvil_param_sweep.csv 에만 남는다. 값을 바꾸면 docs/backtest.md 의 탐색 범위 표도 고친다.
+output_dir: "output/validation"
+history_dir: "data/history"      # {dataset}.parquet 이 있으면 우선, 없으면 data/cache 날짜별 캐시 합집합
+start: null                      # null = 데이터 첫 가능 시점 (CLI --start 로 덮어씀)
+end: null                        # null = 데이터 마지막
+
+anvil:
+  rebalance_months: [3, 5, 8, 11]   # 전면 재심사 호(4·6·9·12월호)의 기준일 월 — 분기 리밸런싱
+  horizon_months: 12
+  n_quantiles: 5
+  min_per_quantile: 3
+  score_basis: universe             # universe(유니버스 전체 비관문 점수) | gate_pass(관문 통과 종목만)
+  exit_tolerance_days: 10
+  anchor_tolerance_days: 25
+  delisting:
+    default_return: -0.30           # 폐지 사유 미상·실적 악화: 마지막 종가 이후 −30% 가정
+    reasons: { "피흡수합병": 0.0, "합병": 0.0, "지주회사": 0.0, "이전상장": 0.0 }
+  costs:
+    commission: null                # null = settings.costs.commission
+    slippage: 0.001                 # 편도 0.1%
+    sell_tax: { kospi: null, kosdaq: null }   # null = config/tax.yaml, 그것도 null 이면 미반영(manifest 기록)
+  newey_west_lags: null             # null = horizon / 리밸런싱 간격 − 1 (기본 3)
+  sweep:
+    enabled: true
+    variants:
+      quality_heavy:
+        description: "질 0.50 · 현금 0.15 · 안전 0.10 · 경영 0.10 · 가치 0.15"
+        weights: { quality: 0.50, cash: 0.15, safety: 0.10, steward: 0.10, value: 0.15 }
+      value_heavy:
+        description: "질 0.20 · 현금 0.15 · 안전 0.10 · 경영 0.15 · 가치 0.40"
+        weights: { quality: 0.20, cash: 0.15, safety: 0.10, steward: 0.15, value: 0.40 }
+      equal_weights:
+        description: "다섯 그룹 동일 가중 0.20"
+        weights: { quality: 0.2, cash: 0.2, safety: 0.2, steward: 0.2, value: 0.2 }
+      no_sector_neutral:
+        description: "업종 중립 끔 (트랙 전체 백분위)"
+        sector_neutral: false
+
+regime:
+  horizons_months: [1, 3, 6]
+  drawdown_threshold: 0.10          # 이후 최대 낙폭 ≤ −10% 를 '낙폭 발생'으로 센다
+  min_coverage: 0.5                 # 미만이거나 이력 부족 지표가 있는 달은 '이력 충분' 부분집합에서 제외
+  benchmark_series: kospi
+
+prepare:                            # backtest --prepare (실제 API 수집, docs/backtest.md)
+  fundamentals_first_year: 2016     # OpenDART 재무 API 는 2015 사업연도부터
+  fundamentals_month: 5             # 해마다 5월 말에 그해 사업보고서 1건
+  macro_history_years: 22
+  index_lookback_days: 600          # P1 상한 — 연 1회 수집으로 KOSPI·VKOSPI 이력을 이어 붙임
