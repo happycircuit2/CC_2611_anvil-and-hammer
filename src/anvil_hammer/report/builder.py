@@ -9,8 +9,13 @@
 
 from __future__ import annotations
 
+import calendar
+import contextlib
 import hashlib
 import logging
+import os
+from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -295,6 +300,24 @@ def render_html(inp: Inputs, out: Path, root: Path) -> str:
     return env.get_template("report.html.j2").render(**ctx)
 
 
+@contextlib.contextmanager
+def _fixed_source_date(asof: date) -> Iterator[None]:
+    """폰트 서브셋(fontTools)이 `head.modified` 에 현재 시각을 쓰지 않도록 SOURCE_DATE_EPOCH 를 기준일로 고정한다.
+
+    렌더 사이에 시계가 넘어가면 PDF 바이트가 달라지는 문제를 막는다. 환경변수는 프로세스 전역이라 스레드 안전하지
+    않다 — 보고서는 단일 스레드로만 렌더하며, 호출 전후로 기존 값을 복원한다.
+    """
+    old = os.environ.get("SOURCE_DATE_EPOCH")
+    os.environ["SOURCE_DATE_EPOCH"] = str(calendar.timegm(asof.timetuple()))
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("SOURCE_DATE_EPOCH", None)
+        else:
+            os.environ["SOURCE_DATE_EPOCH"] = old
+
+
 def build_pdf(inp: Inputs, out: Path, root: Path) -> Path:
     """HTML 을 만들어 `report.pdf` 로 저장한다. WeasyPrint 가 없으면 ImportError."""
     from weasyprint import HTML  # report 엑스트라 — 지연 import
@@ -303,9 +326,10 @@ def build_pdf(inp: Inputs, out: Path, root: Path) -> Path:
     html = render_html(inp, out, root)
     (out / "report.html").write_text(html, encoding="utf-8")
     ident = hashlib.sha256(html.encode("utf-8")).hexdigest()[:32]
-    pdf = HTML(string=html, base_url=str(out)).write_pdf(
-        pdf_identifier=ident.encode("ascii"), uncompressed_pdf=False
-    )
+    with _fixed_source_date(inp.asof):
+        pdf = HTML(string=html, base_url=str(out)).write_pdf(
+            pdf_identifier=ident.encode("ascii"), uncompressed_pdf=False
+        )
     path = out / "report.pdf"
     path.write_bytes(pdf)
     return path

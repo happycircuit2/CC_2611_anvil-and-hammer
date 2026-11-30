@@ -146,3 +146,21 @@ def test_formatters():
     assert pct(0.05, 1, True) == "+5.0%"
     assert eok(12_345_000_000) == "123억" and eok(None) == "—"
     assert num(1234.567, 1) == "1,234.6" and num(None) == "—"
+
+
+def test_pdf_bytes_do_not_depend_on_wall_clock(built, monkeypatch):
+    """fontTools 가 서브셋 폰트의 head.modified 에 현재 시각을 쓰면 시계가 넘어갈 때 바이트가 달라진다 (플래키 방지)."""
+    import os
+    import time
+
+    _, ctx = built
+    path = ctx.output_dir / "report.pdf"
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    real = time.time
+    outputs = []
+    for shift in (0, 5, 4000):
+        monkeypatch.setattr(time, "time", lambda s=shift: real() + s)
+        pipeline.STAGES["report"](ctx)
+        outputs.append(path.read_bytes())
+    assert outputs[0] == outputs[1] == outputs[2]
+    assert "SOURCE_DATE_EPOCH" not in os.environ  # 호출 후 원래대로 복원
