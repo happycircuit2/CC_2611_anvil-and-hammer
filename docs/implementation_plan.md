@@ -20,7 +20,7 @@ flowchart LR
 | 단계 | 범위 (사양서 §) | 모델 / 추론 | 스킬 | 슬래시 커맨드 | 상태 |
 |---|---|---|---|---|---|
 | **P0 골격·설계** | 디렉터리, config 스키마, `DataSource`·`FallbackChain`, 공통 스키마, PIT, CLI 뼈대 | Opus / high | `engineering:system-design`, `engineering:architecture` | Plan 모드, `/init` | ✅ 완료 |
-| **P1 데이터 계층** | KRX·DART·ECOS·FRED·수동 CSV 어댑터, raw 저장, 캐시, PIT (§3) | Opus / high | `data:validate-data`, `engineering:testing-strategy` | `/security-review`, `/code-review high` | ✅ 완료 (KRX Open API 실응답 미확인) |
+| **P1 데이터 계층** | KRX·DART·ECOS·FRED·수동 CSV 어댑터, raw 저장, 캐시, PIT (§3) | Opus / high | `data:validate-data`, `engineering:testing-strategy` | `/security-review`, `/code-review high` | ✅ 완료 |
 | **P2 모루 MVP** | 유니버스, Q·C·F·M·V 지표, 관문, 백분위 점수, 오너 어닝 DCF (§4) | Opus / high | `engineering:testing-strategy`, `data:statistical-analysis` | `/code-review high` | 대기 |
 | **P3 망치 MVP** | 매크로 Z, 국면, 붐-버스트 단계, 가설 카드·반증 규칙 파서, 사이징, 수단 선별 (§5) | Opus / xhigh | `data:statistical-analysis`, `engineering:testing-strategy` | `/code-review xhigh` | 대기 |
 | **P4 포트폴리오·보고서** | 배분·제약·diff (§6), Jinja2→WeasyPrint, 차트, 한글 폰트 (§7) | Sonnet / medium | `dataviz`, `anthropic-skills:pdf`, `pdf-viewer:view-pdf` | `/run`, `/simplify` | 대기 |
@@ -41,7 +41,7 @@ flowchart LR
 ## 단계별 완료 조건
 
 - **P1** `python -m anvil_hammer fetch --asof 2026-11-30` 이 키가 있으면 5개 데이터셋을 저장하고, 키가 없으면 대체 원천 또는 "데이터 결측"으로 우아하게 끝난다. 각 어댑터의 녹화 응답 기반 테스트가 있다.
-  - 결과: [ADR-0002](adr/0002-p1-data-layer.md), [`data_sources.md`](data_sources.md). DART·ECOS·FRED 는 실제 키로 확인, KRX Open API 는 키가 없어 개발 명세서 기반 합성 픽스처로만 검증(키 등록 후 `pytest -m network` 로 확인 필요). 추가 데이터셋 `listings`·`disclosures`.
+  - 결과: [ADR-0002](adr/0002-p1-data-layer.md), [`data_sources.md`](data_sources.md). DART·ECOS·FRED·KRX Open API 모두 실제 키로 확인(`pytest -m network` 7 passed). KRX 파생상품지수(VKOSPI)는 이용신청 미승인(401). 추가 데이터셋 `listings`·`disclosures`.
 - **P2** 고정 스냅샷으로 `anvil_candidates.csv` 생성, 지표 수기 계산값과 일치, 관문 경계값 테스트.
 - **P3** 고정 스냅샷으로 `hammer_status.csv` 생성, 사이징 한도·R<1·단계 2 규칙 테스트, 반증 규칙 파서 테스트.
 - **P4** `run --asof` 한 번으로 PDF 생성, 필수 섹션·고지문·기준일/출처 표기, 동일 입력 → 동일 PDF(바이트 또는 텍스트 비교).

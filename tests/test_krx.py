@@ -333,3 +333,17 @@ def test_listings_use_last_trading_day_for_base_info(tmp_path, session, keyed):
     krx.KrxOpenApiListings(env).fetch(date(2026, 11, 29))  # 일요일
     days = {c["params"]["basDd"] for c in session.calls if "isu_base_info" in c["url"]}
     assert days == {"20261127"}
+
+
+def test_vkospi_failure_keeps_kospi_series(tmp_path, keyed):
+    """파생상품지수 서비스가 미승인(401)이어도 KOSPI·200일선 시리즈는 유지한다 (실제 응답: Unauthorized API Call)."""
+
+    def handler(url, params, headers):
+        if url.endswith("drvprod_dd_trd"):
+            return FakeResponse(401, b'{"respMsg":"Unauthorized API Call","respCode":"401"}')
+        return krx_handler(url, params, headers)
+
+    env = make_env(tmp_path, FakeSession([("data-dbg", handler)]))
+    df = krx.KrxOpenApiIndexMacro(env).fetch(ASOF, series=["kospi", "vkospi"])
+    assert set(df["series_id"]) == {"kospi"}
+    assert any("vkospi" in n and "Unauthorized API Call" in n for n in df.attrs["notes"])
