@@ -298,9 +298,10 @@ def _pick(items: Sequence[dict[str, Any]], rule: FieldRule, period: str, ytd: bo
 
 def _debt(items: Sequence[dict[str, Any]], period: str) -> float:
     bs = [it for it in items if it.get("sj_div") == "BS"]
-    if not bs:
+    # 이 기간의 재무상태표 값이 하나도 없으면 (예: 전전기 BS 미제공) 부채도 알 수 없다
+    if not any(not math.isnan(_amount(it, period, False)) for it in bs):
         return float("nan")
-    total = 0.0
+    total, found = 0.0, False
     for it in bs:
         aid = it.get("account_id", "")
         if aid in DEBT_IDS or (
@@ -309,7 +310,15 @@ def _debt(items: Sequence[dict[str, Any]], period: str) -> float:
             v = _amount(it, period, False)
             if not math.isnan(v):
                 total += v
-    return total
+                found = True
+    if found:
+        return total
+    # 차입금 행이 하나도 없으면 무차입(0), 행은 있는데 이 기간 값이 비면 결측
+    has_rows = any(
+        it.get("account_id", "") in DEBT_IDS or _norm(it.get("account_nm", "")) in DEBT_NAMES
+        for it in bs
+    )
+    return float("nan") if has_rows else 0.0
 
 
 def normalize_statement(

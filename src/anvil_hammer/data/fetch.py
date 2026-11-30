@@ -101,8 +101,10 @@ def _universe(results: dict[str, pd.DataFrame], ctx: RunContext) -> list[str] | 
     px = results.get("prices")
     if px is not None and len(px):
         last = px[~px["is_anchor"].astype(bool)]["date"].max()
-        t = px.loc[px["date"] == last, "ticker"]
-        return sorted(t[t.str.endswith("0")].tolist())
+        t = px.loc[(px["date"] == last) & px["market"].isin(u.markets), "ticker"]
+        if not u.include_preferred:
+            t = t[t.str.endswith("0")]
+        return sorted(t.tolist())
     return None
 
 
@@ -167,6 +169,7 @@ def run_macro(env: SourceEnv, ctx: RunContext) -> tuple[dict[str, Any], pd.DataF
     df = df.drop_duplicates(["date", "series_id"], keep="first")
     validate(df, SCHEMAS["macro"])
     df, merged = _merge_history(env, "macro", ctx.asof, df)
+    validate(df, SCHEMAS["macro"])
     cache = _store(env, "macro", ctx.asof, df, ctx.config.root)
     status = "ok" if not missing else "partial"
     out = {"status": status, "rows": len(df), "cache": cache, **summary}

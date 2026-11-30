@@ -65,7 +65,7 @@ def run_fetch(project, session, **cfg):
         corp_actions_lookback_months=2,
         **cfg,
     )
-    env = make_env(project / "data", session, fetch=fetch, importer=no_optional, today=lambda: ASOF)
+    env = make_env(project / "data", session, fetch=fetch, importer=no_optional)
     fetch_mod.fetch_stage(ctx, env)
     return ctx, env
 
@@ -232,3 +232,19 @@ def test_bad_priority_is_config_error(project, capsys):
     )
     assert main(["--root", str(project), "fetch", "--asof", "2026-11-30"]) == EXIT_CONFIG
     assert "nope" in capsys.readouterr().err
+
+
+def test_universe_from_prices_respects_settings():
+    px = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2026-11-27"] * 3 + ["2025-11-28"]),
+            "ticker": ["000010", "000015", "000020", "000030"],
+            "market": ["KOSPI", "KOSPI", "KOSDAQ", "KOSPI"],
+            "is_anchor": [False, False, False, True],
+        }
+    )
+
+    class Ctx:
+        config = load_config(fetch_mod.__file__.rsplit("/src/", 1)[0])
+
+    assert fetch_mod._universe({"prices": px}, Ctx) == ["000010", "000020"]

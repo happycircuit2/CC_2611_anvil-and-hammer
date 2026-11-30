@@ -119,6 +119,23 @@ def _finish_listings(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- KRX Open API
+#: 이 기간 안의 날짜는 자료가 아직 공표되지 않았을 수 있다 (KRX 는 다음 날 08시 이후 제공)
+UNPUBLISHED_DAYS = 3
+
+
+def recent(env: SourceEnv, d: date) -> bool:
+    return (env.today() - d).days <= UNPUBLISHED_DAYS
+
+
+def normalize_market(value: Any, fallback: str = "") -> str:
+    """시장구분 정규화: 'KOSDAQ GLOBAL' 같은 하위 구분을 KOSPI/KOSDAQ/KONEX 로 묶는다."""
+    v = str(value or fallback).strip().upper()
+    for m in ("KOSPI", "KOSDAQ", "KONEX"):
+        if v.startswith(m):
+            return m
+    return {"STK": "KOSPI", "KSQ": "KOSDAQ", "KNX": "KONEX"}.get(v, v)
+
+
 class KrxOpenApi:
     """KRX Open API 호출 + raw 캐시. 일자별 호출 결과를 원천들이 공유한다."""
 
@@ -128,23 +145,27 @@ class KrxOpenApi:
         self.env = env
 
     def rows(self, path: str, bas_dd: date, run_asof: date) -> list[dict[str, Any]]:
-        key = self.env.api_key("krx")
-        client = self.env.client("krx", secrets=[key])
+        """일자별 행. 같은 asof 의 raw 가 있으면 키 없이도 그것을 쓴다 (재현용 재실행).
+
+        최근 며칠의 **빈 응답**은 아직 공표 전일 수 있으므로 raw 에 저장하지 않는다
+        (저장하면 이후 재실행이 그날을 영구히 휴장일로 본다).
+        """
         name = f"{path.replace('/', '_')}_{bas_dd:%Y%m%d}.json"
         label = f"{path} basDd={bas_dd:%Y%m%d}"
-
-        def call() -> bytes:
-            obj, raw = client.get_json(
+        hit = self.env.raw.load_bytes(self.source, run_asof, name) if self.env.raw else None
+        if hit is None:
+            key = self.env.api_key("krx")
+            client = self.env.client("krx", secrets=[key])
+            obj, hit = client.get_json(
                 f"{KRX_BASE}/{path}",
                 params={"basDd": f"{bas_dd:%Y%m%d}"},
                 headers={"AUTH_KEY": key},
                 label=label,
             )
             self._check(obj, label)
-            return raw
-
-        payload = raw_cached(self.env, self.source, run_asof, name, call)
-        obj = json.loads(payload)
+            if self.env.raw is not None and (obj["OutBlock_1"] or not recent(self.env, bas_dd)):
+                self.env.raw.save_bytes(self.source, run_asof, name, hit)
+        obj = json.loads(hit)
         self._check(obj, label)
         return list(obj["OutBlock_1"])
 
@@ -173,7 +194,7 @@ def _shape_error(source: str, exc: Exception) -> DataSourceError:
     return DataSourceError(source, f"응답 형식 변경 의심: {type(exc).__name__}: {exc}")
 
 
-def _price_frame(rows: list[dict[str, Any]], d: date, anchor: bool) -> pd.DataFrame:
+def _price_frame(rows: list[dict[str, Any]], d: date, anchor: bool, market: str) -> pd.DataFrame:
     raw = pd.DataFrame(rows)
     return pd.DataFrame(
         {
@@ -185,7 +206,8 @@ def _price_frame(rows: list[dict[str, Any]], d: date, anchor: bool) -> pd.DataFr
             "mktcap": to_number(raw["MKTCAP"]),
             "shares": to_number(raw["LIST_SHRS"]),
             "name": raw["ISU_NM"].astype(str).str.strip(),
-            "market": raw["MKT_NM"].astype(str).str.strip(),
+            "market": market,  # 엔드포인트로 정한다 (MKT_NM 은 'KOSDAQ GLOBAL' 등 하위 구분 포함)
+            "market_segment": raw["MKT_NM"].astype(str).str.strip(),
             "dept": raw.get("SECT_TP_NM", pd.Series([None] * len(raw))).replace({"-": None}),
             "open": to_number(raw["TDD_OPNPRC"]),
             "is_anchor": anchor,
@@ -213,8 +235,10 @@ class KrxOpenApiPrices(DataSource):
         frames: list[pd.DataFrame] = []
         try:
             for d, rows in days:
-                frames.append(_price_frame(rows, d, False))
-                frames.append(_price_frame(self.api.rows(DAILY["KOSDAQ"], d, asof), d, False))
+                frames.append(_price_frame(rows, d, False, "KOSPI"))
+                frames.append(
+                    _price_frame(self.api.rows(DAILY["KOSDAQ"], d, asof), d, False, "KOSDAQ")
+                )
         except (KeyError, TypeError, ValueError) as exc:
             raise _shape_error(self.name, exc) from None
         notes: list[str] = []
@@ -228,8 +252,10 @@ class KrxOpenApiPrices(DataSource):
                     notes.append(f"{k}년 전 기준점 자료 없음")
                     continue
                 d, rows = hit[0]
-                frames.append(_price_frame(rows, d, True))
-                frames.append(_price_frame(self.api.rows(DAILY["KOSDAQ"], d, asof), d, True))
+                frames.append(_price_frame(rows, d, True, "KOSPI"))
+                frames.append(
+                    _price_frame(self.api.rows(DAILY["KOSDAQ"], d, asof), d, True, "KOSDAQ")
+                )
             except DataSourceError as exc:
                 notes.append(f"{k}년 전 기준점 실패: {exc.reason}")
             except (KeyError, TypeError, ValueError) as exc:
@@ -260,10 +286,11 @@ class KrxOpenApiListings(DataSource):
                 for r in rows:
                     if to_number(pd.Series([r.get("ACC_TRDVOL")])).iloc[0] == 0:
                         halted.add(str(r.get("ISU_CD", "")).strip())
+        info_day = last[0][0] if last else asof  # 휴일·미공표 asof 대신 직전 거래일 기준
         recs: list[dict[str, Any]] = []
         try:
             for market, path in BASE_INFO.items():
-                for r in self.api.rows(path, asof, asof):
+                for r in self.api.rows(path, info_day, asof):
                     name = str(r["ISU_ABBRV"] or r["ISU_NM"]).strip()
                     dept = r.get("SECT_TP_NM")
                     dept = None if dept in (None, "", "-") else str(dept).strip()
@@ -273,7 +300,8 @@ class KrxOpenApiListings(DataSource):
                         {
                             "ticker": ticker,
                             "name": name,
-                            "market": str(r.get("MKT_TP_NM") or market).strip(),
+                            "market": normalize_market(r.get("MKT_TP_NM"), market),
+                            "market_segment": str(r.get("MKT_TP_NM") or market).strip(),
                             "list_date": pd.to_datetime(
                                 str(r.get("LIST_DD") or ""), format="%Y%m%d", errors="coerce"
                             ),
@@ -289,7 +317,7 @@ class KrxOpenApiListings(DataSource):
         except (KeyError, TypeError, ValueError) as exc:
             raise _shape_error(self.name, exc) from None
         if not recs:
-            raise DataSourceError(self.name, f"{asof} 종목기본정보가 비어 있음")
+            raise DataSourceError(self.name, f"{info_day} 종목기본정보가 비어 있음")
         df = _finish_listings(pd.DataFrame(recs))
         add_note(df, "업종(industry)은 KRX Open API 에 없음 — 다른 원천으로 보강 필요")
         return df
@@ -479,7 +507,8 @@ class FdrCache:
             f"{FDR_CACHE_BASE}/{kind}/{d:%Y-%m-%d}.csv", accept=(404,), label=f"{kind} {d}"
         )
         payload = b"" if resp.status_code == 404 else resp.content
-        if self.env.raw is not None:
+        # 최근 날짜의 404 는 아직 캐시가 갱신되지 않은 것일 수 있어 저장하지 않는다
+        if self.env.raw is not None and (payload or not recent(self.env, d)):
             self.env.raw.save_bytes(self.source, run_asof, name, payload)
         return self._parse(payload) if payload else None
 
@@ -515,7 +544,8 @@ def _fdr_price_frame(df: pd.DataFrame, d: date, anchor: bool) -> pd.DataFrame:
             "mktcap": to_number(df["Marcap"]),
             "shares": to_number(df["Stocks"]),
             "name": df["Name"].astype(str),
-            "market": df["Market"].astype(str),
+            "market": df["MarketId"].map(normalize_market),
+            "market_segment": df["Market"].astype(str),
             "dept": df["Dept"].where(df["Dept"].notna(), None),
             "open": to_number(df["Open"]),
             "is_anchor": anchor,
@@ -593,7 +623,8 @@ class FdrCacheListings(DataSource):
                     {
                         "ticker": r.Code,
                         "name": name,
-                        "market": str(r.Market),
+                        "market": normalize_market(r.MarketId),
+                        "market_segment": str(r.Market),
                         "list_date": r.ListingDate,
                         "sec_group": None,
                         "stock_kind": "보통주" if r.Code.endswith("0") else "우선주(추정)",
@@ -805,19 +836,18 @@ class NaverEtfSnapshot(DataSource):
         self.env = env
 
     def _fetch(self, asof: date, **params: Any) -> pd.DataFrame:
-        age = (self.env.today() - asof).days
-        if age > SNAPSHOT_MAX_AGE_DAYS or age < 0:
-            raise DataSourceError(
-                self.name, f"현재 시점 스냅샷이라 기준일 {asof} 와 맞지 않음 ({age}일 차)"
-            )
-        client = self.env.client("naver")
-        payload = raw_cached(
-            self.env,
-            self.name,
-            asof,
-            "etfItemList.json",
-            lambda: client.get(NAVER_ETF_URL, label="etfItemList").content,
-        )
+        def call() -> bytes:
+            # 실제 호출이 필요할 때만 나이 검사 (저장된 raw 재사용은 실행 날짜와 무관하게 결정적)
+            age = (self.env.today() - asof).days
+            if age > SNAPSHOT_MAX_AGE_DAYS or age < 0:
+                raise DataSourceError(
+                    self.name,
+                    f"현재 시점 스냅샷이라 기준일 {asof} 와 맞지 않음 "
+                    f"({SNAPSHOT_MAX_AGE_DAYS}일 이내 기준일에만 사용)",
+                )
+            return self.env.client("naver").get(NAVER_ETF_URL, label="etfItemList").content
+
+        payload = raw_cached(self.env, self.name, asof, "etfItemList.json", call)
         try:
             obj = json.loads(payload.decode("utf-8", errors="replace"))
             items = obj["result"]["etfItemList"]

@@ -62,7 +62,7 @@ def test_429_honours_retry_after():
     seq = iter([FakeResponse(429, headers={"Retry-After": "7"}), ok({})])
     c, sleeps = client(FakeSession([("", lambda u, p, h: next(seq))]))
     c.get("https://x/api")
-    assert sleeps == [7.0, 1.0]
+    assert sleeps == [7.0]  # Retry-After 만큼 기다렸으면 백오프를 더하지 않음
 
 
 def test_accepted_status_is_returned():
@@ -179,3 +179,18 @@ def test_throttle_is_thread_safe():
     parallel_map(lambda _: c.get("https://x"), range(8), 4)
     assert sorted(slept) == [0.25 * k for k in range(1, 8)]  # 슬롯이 겹치지 않음
     assert c.calls == 8
+
+
+def test_log_filter_redacts_tracebacks(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", SECRET)
+    try:
+        raise requests.ConnectionError(f"Max retries exceeded with url: /fred?api_key={SECRET}")
+    except requests.ConnectionError:
+        import sys
+
+        rec = logging.getLogger("x").makeRecord(
+            "x", logging.ERROR, __file__, 1, "boom", (), sys.exc_info()
+        )
+    RedactingFilter().filter(rec)
+    out = logging.Formatter().format(rec)
+    assert "ConnectionError" in out and SECRET not in out

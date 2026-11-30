@@ -257,3 +257,26 @@ def test_fixtures_contain_no_keys():
             text = p.read_bytes()
             assert b"crtfc_key=" not in text and b"api_key=" not in text
             json.dumps  # noqa: B018
+
+
+def test_debt_missing_vs_debt_free():
+    assets = {
+        "sj_div": "BS",
+        "account_id": "ifrs-full_Assets",
+        "account_nm": "자산총계",
+        "thstrm_amount": "100",
+        "frmtrm_amount": "",
+    }
+    loan = {
+        "sj_div": "BS",
+        "account_id": "ifrs-full_ShorttermBorrowings",
+        "account_nm": "단기차입금",
+        "thstrm_amount": "10",
+        "frmtrm_amount": "",
+    }
+    assert dart._debt([assets, loan], "thstrm") == 10
+    assert pd.isna(dart._debt([assets, loan], "frmtrm"))  # 전기 BS 값이 없음 → 부채도 결측
+    assert dart._debt([assets], "thstrm") == 0.0  # 차입금 행 자체가 없음 → 무차입
+    assert pd.isna(
+        dart._debt([assets, {**loan, "thstrm_amount": ""}], "thstrm")
+    )  # 행은 있는데 값이 빔

@@ -65,8 +65,14 @@ class RedactingFilter(logging.Filter):
             msg = str(record.msg)
         record.msg = redact(msg)
         record.args = None
+        if record.exc_info:
+            # exc_text 는 핸들러가 포맷할 때 채워지므로, 여기서 미리 만들어 가린 뒤 exc_info 를 비운다
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+            record.exc_info = None
         if record.exc_text:
             record.exc_text = redact(record.exc_text)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info)
         return True
 
 
@@ -172,8 +178,9 @@ class HttpClient:
         what = label or "요청"
         s = self.settings
         last_reason = ""
+        waited = False  # 직전 응답의 Retry-After 만큼 이미 기다렸으면 백오프를 건너뛴다
         for attempt in range(s.max_retries + 1):
-            if attempt:
+            if attempt and not waited:
                 delay = min(s.backoff * (2 ** (attempt - 1)), s.max_backoff)
                 log.info(
                     "%s: %s 재시도 %d/%d (%.1fs 후)",
@@ -184,6 +191,7 @@ class HttpClient:
                     delay,
                 )
                 self._sleep(delay)
+            waited = False
             self._throttle()
             try:
                 resp = self.session.get(
@@ -206,6 +214,7 @@ class HttpClient:
                 retry_after = resp.headers.get("Retry-After", "") if resp.headers else ""
                 if retry_after.isdigit() and attempt < s.max_retries:
                     self._sleep(min(float(retry_after), s.max_backoff))
+                    waited = True
                 continue
             if resp.status_code >= 400:
                 body = (resp.text or "")[:200].replace("\n", " ")

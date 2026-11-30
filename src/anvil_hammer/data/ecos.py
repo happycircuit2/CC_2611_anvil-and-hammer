@@ -131,22 +131,24 @@ class EcosMacro(DataSource):
         self.env = env
 
     def _call(
-        self, key: str, series_id: str, spec: EcosSeries, start: date, asof: date
+        self, series_id: str, spec: EcosSeries, start: date, asof: date
     ) -> list[dict[str, Any]]:
-        client = self.env.client("ecos", secrets=[key])
+        """한 지표의 모든 행. 키는 raw 에 없을 때만 읽는다 (저장된 raw 로 키 없이 재현 가능)."""
         items = "/".join(spec.items)
         rows: list[dict[str, Any]] = []
         first = 1
         while True:
             last = first + PAGE - 1
-            url = (
-                f"{ECOS_BASE}/{key}/json/kr/{first}/{last}/{spec.stat_code}/{spec.cycle}/"
+            tail = (
+                f"json/kr/{first}/{last}/{spec.stat_code}/{spec.cycle}/"
                 f"{_fmt(start, spec.cycle)}/{_fmt(asof, spec.cycle)}/{items}"
             )
             label = f"{series_id} ({spec.stat_code}/{spec.cycle}/{items}) {first}-{last}"
 
-            def call(url: str = url, label: str = label) -> bytes:
-                obj, raw = client.get_json(url, label=label)
+            def call(tail: str = tail, label: str = label) -> bytes:
+                key = self.env.api_key("ecos")
+                client = self.env.client("ecos", secrets=[key])
+                obj, raw = client.get_json(f"{ECOS_BASE}/{key}/{tail}", label=label)
                 self._check(obj, label)
                 return raw
 
@@ -176,7 +178,6 @@ class EcosMacro(DataSource):
     def _fetch(self, asof: date, **params: Any) -> pd.DataFrame:
         overrides: dict[str, str | None] = params.get("defs") or {}
         wanted = list(params.get("series") or ECOS_SERIES)
-        key = self.env.api_key("ecos")
         start = years_before(asof, self.env.fetch.macro_history_years + 1)
         parts: list[pd.DataFrame] = []
         failed: list[str] = []
@@ -187,7 +188,7 @@ class EcosMacro(DataSource):
                 failed.append(f"{sid}: 매핑 없음 ({exc})")
                 continue
             try:
-                rows = self._call(key, sid, spec, start, asof)
+                rows = self._call(sid, spec, start, asof)
             except DataSourceError as exc:
                 if "INFO-100" in exc.reason:  # 인증키 오류 → 나머지도 모두 실패하므로 중단
                     raise

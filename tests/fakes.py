@@ -7,6 +7,7 @@ import json
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,7 @@ def make_env(tmp_path: Path, session: FakeSession, **kw: Any) -> Any:
         manual_dir=kw.pop("manual_dir", FIXTURES / "manual"),
         session_factory=single_session(session),
         sleep=kw.pop("sleep", lambda s: None),
+        today=kw.pop("today", lambda: date(2026, 12, 4)),
         **kw,
     )
 

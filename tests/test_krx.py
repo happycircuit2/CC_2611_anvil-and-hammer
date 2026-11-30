@@ -215,9 +215,14 @@ def test_naver_snapshot_only_for_recent_asof(tmp_path):
     df = krx.NaverEtfSnapshot(env).fetch(ASOF).set_index("ticker")
     assert df.loc["901100", "leverage"] == -2
     assert df.loc["900100", "aum"] == 212451 * 1e8
-    old = make_env(tmp_path, s, today=lambda: date(2027, 3, 1))
-    with pytest.raises(DataSourceError, match="스냅샷"):
-        krx.NaverEtfSnapshot(old).fetch(ASOF)
+    # 같은 asof 의 raw 가 있으면 실행 날짜와 무관하게 재사용 (결정성)
+    later = make_env(tmp_path, s, today=lambda: date(2027, 3, 1))
+    pd.testing.assert_frame_equal(krx.NaverEtfSnapshot(later).fetch(ASOF), df.reset_index())
+    # raw 가 없고 기준일이 오래됐으면 현재 스냅샷을 쓰지 않는다
+    fresh = make_env(tmp_path / "other", s, today=lambda: date(2027, 3, 1))
+    with pytest.raises(DataSourceError, match="스냅샷") as ei:
+        krx.NaverEtfSnapshot(fresh).fetch(ASOF)
+    assert "일 차" not in str(ei.value)
 
 
 # --------------------------------------------------------------------------- 선택 의존성 (가짜 모듈)
@@ -287,3 +292,44 @@ def test_missing_credential_raised_before_any_call(tmp_path, session):
     with pytest.raises(MissingCredentialError, match="KRX_API_KEY"):
         krx.KrxOpenApiEtp(make_env(tmp_path, session)).fetch(ASOF)
     assert session.calls == []
+
+
+def test_recent_empty_day_is_not_cached(tmp_path, session, keyed):
+    """asof 당일 자료가 아직 공표 전(빈 응답)이면 저장하지 않아, 공표 후 재실행이 그날을 쓴다."""
+    env = make_env(tmp_path, session, today=lambda: ASOF)
+    krx.KrxOpenApiPrices(env).fetch(ASOF)
+    names = all_raw_names(tmp_path / "raw")
+    assert not any(n.endswith("stk_bydd_trd_20261130.json") for n in names)
+    assert any(n.endswith("stk_bydd_trd_20261127.json") for n in names)
+
+
+def test_replay_from_raw_without_key(tmp_path, session, keyed, monkeypatch):
+    first = krx.KrxOpenApiEtp(make_env(tmp_path, session)).fetch(ASOF)
+    monkeypatch.delenv("KRX_API_KEY")
+    dead = FakeSession()
+    again = krx.KrxOpenApiEtp(make_env(tmp_path, dead)).fetch(ASOF)
+    pd.testing.assert_frame_equal(first, again)
+    assert dead.calls == []
+
+
+def test_kosdaq_global_is_normalized(tmp_path, keyed):
+    def handler(url, params, headers):
+        obj = krx_handler(url, params, headers).json()
+        for r in obj["OutBlock_1"]:
+            if "000020" in (r.get("ISU_CD"), r.get("ISU_SRT_CD")):
+                r["MKT_NM"] = r["MKT_TP_NM"] = "KOSDAQ GLOBAL"
+        return ok(obj)
+
+    env = make_env(tmp_path, FakeSession([("data-dbg", handler)]))
+    lst = krx.KrxOpenApiListings(env).fetch(ASOF).set_index("ticker")
+    assert lst.loc["000020", "market"] == "KOSDAQ"
+    assert lst.loc["000020", "market_segment"] == "KOSDAQ GLOBAL"
+    px = krx.KrxOpenApiPrices(env).fetch(ASOF)
+    assert set(px.loc[px["ticker"] == "000020", "market"]) == {"KOSDAQ"}
+
+
+def test_listings_use_last_trading_day_for_base_info(tmp_path, session, keyed):
+    env = make_env(tmp_path, session)
+    krx.KrxOpenApiListings(env).fetch(date(2026, 11, 29))  # 일요일
+    days = {c["params"]["basDd"] for c in session.calls if "isu_base_info" in c["url"]}
+    assert days == {"20261127"}

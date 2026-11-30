@@ -107,16 +107,9 @@ class _FredBase(DataSource):
 class FredMacro(_FredBase):
     name = "fred"
 
-    def _fetch(self, asof: date, **params: Any) -> pd.DataFrame:
-        self._key = self.env.api_key("fred")  # 없으면 MissingCredentialError → fred_csv 로
-        return super()._fetch(asof, **params)
-
     def _one(self, series_id: str, code: str, start: date, asof: date) -> pd.DataFrame:
-        key = self._key
-        client = self.env.client("fred", secrets=[key])
         params = {
             "series_id": code,
-            "api_key": key,
             "file_type": "json",
             "observation_start": start.isoformat(),
             "observation_end": asof.isoformat(),
@@ -125,7 +118,12 @@ class FredMacro(_FredBase):
         }
 
         def call() -> bytes:
-            obj, raw = client.get_json(FRED_API, params=params, label=f"{code} observations")
+            # 키는 raw 가 없을 때만 읽는다. 없으면 MissingCredentialError → 체인이 fred_csv 로
+            key = self.env.api_key("fred")
+            client = self.env.client("fred", secrets=[key])
+            obj, raw = client.get_json(
+                FRED_API, params={**params, "api_key": key}, label=f"{code} observations"
+            )
             if not isinstance(obj, dict) or "observations" not in obj:
                 raise DataSourceError(self.name, f"{code}: observations 없음")
             return raw
