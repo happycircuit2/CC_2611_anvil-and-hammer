@@ -15,3 +15,16 @@ date,value,unit
 - `date` 는 `YYYY-MM-DD` (월 자료는 월말일), `value` 는 숫자. 기준일(asof) 이후 행은 무시한다.
 - 형식이 틀린 파일은 그 지표만 "데이터 결측"으로 표시되고 나머지는 계속 진행한다.
 - `margin_debt_to_mktcap` 은 신용융자잔고 ÷ (KOSPI+KOSDAQ 시가총액) × 100 (%) 로 계산해 넣는다.
+
+## 상장폐지 사유 (`delistings.csv`, 선택 — 백테스트 전용, P6)
+
+`python -m anvil_hammer backtest` 가 상장폐지 종목의 마지막 종가 이후 수익률을 정할 때 쓴다 (docs/backtest.md).
+KIND 「상장폐지현황」에서 내려받아 아래 형식으로 둔다. 없으면 모든 폐지 종목에 기본 −30% 를 가정한다.
+
+```csv
+ticker,date,reason
+005930,2019-05-02,흡수합병
+123450,2020-04-10,감사의견 거절
+```
+
+- `reason` 은 `config/backtest.yaml` 의 `anvil.delisting.reasons` 키와 **부분 일치**로 비교한다 (예: `합병` → 0%).

@@ -26,6 +26,7 @@ from anvil_hammer.report import charts
 from anvil_hammer.report.data import Inputs, macro_series
 from anvil_hammer.report.fmt import FILTERS, num
 from anvil_hammer.report.fonts import FontChoice, resolve
+from anvil_hammer.report.validation import validation_appendix
 
 log = logging.getLogger(__name__)
 
@@ -248,6 +249,7 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "pending_thesis": pending_thesis,
         "ds_rows": ds_rows,
         "gate_fail_rows": gate_fail_rows,
+        "validation": validation_appendix(inp, out),  # 부록 B (선택, P6) — 산출물 없으면 None
         "instruments": (hm.get("instruments") or {}),
         "inst_themes": (hm.get("instruments") or {}).get("themes") or {},
         "params": _params(cfg),

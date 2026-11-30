@@ -352,5 +352,34 @@
   <div class="disc"><b>고지</b> — {{ disclaimer }}</div>
 </section>
 
+{# ============================ 부록 B (선택, P6 참고용 검증) ============================ #}
+{% if validation %}
+<section class="flow">
+  <h2>부록 B. 참고용 검증 — 모루 분위 백테스트 · 국면 판정 사후 검증</h2>
+  <div class="notice"><p>{{ validation.notice }}</p></div>
+  {% set v = validation %}
+  {% if v.anvil %}
+  <h3>모루: AnvilScore {{ v.n_q }}분위별 이후 {{ v.horizon }}개월 순수익률 (분기 리밸런싱 · 상장폐지 포함 · 거래비용 반영)</h3>
+  {% if v.img.get('anvil_quantiles') %}<img src="{{ v.img.anvil_quantiles }}" alt="모루 분위별 수익률" style="width:100%">{% endif %}
+  <table><tr><th>구분</th><th class="r">기준일 수</th><th class="r">관측 수</th><th class="r">평균</th><th class="r">중앙값</th><th class="r">유니버스 대비 우위 비율</th><th class="r">적중률</th><th class="r">NW t</th></tr>
+  {% for r in v.anvil_rows %}<tr><td>{{ r.row }}</td><td class="r">{{ r.n_cohorts | num(0) }}</td><td class="r">{{ r.n_obs | num(0) }}</td><td class="r">{{ r.mean_ret | pct(1, true) }}</td><td class="r">{{ r.median_ret | pct(1, true) }}</td><td class="r">{{ r.win_rate | pct(0) }}</td><td class="r">{{ r.hit_rate | pct(0) }}</td><td class="r">{{ r.nw_t | num(2) }}</td></tr>{% endfor %}
+  </table>
+  {% if v.img.get('anvil_spread') %}<img src="{{ v.img.anvil_spread }}" alt="기준일별 상·하위 스프레드" style="width:100%">{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 검증 기간 {{ v.anvil.first }}~{{ v.anvil.last }} 기준일 {{ v.anvil.cohorts_ok }}개 · 출처: output/validation (python -m anvil_hammer backtest). 기본 설정 결과만 게재 — 파라미터 탐색 {{ v.sweep_variants }}개 변형은 anvil_param_sweep.csv 참고.</p>
+  {% endif %}
+  {% if v.regime %}
+  <h3>국면 판정 후 KOSPI 이후 수익률·최대 낙폭 (월말 재계산, 그 시점 데이터만)</h3>
+  {% if v.img.get('regime_forward') %}<img src="{{ v.img.regime_forward }}" alt="국면별 이후 수익률·낙폭" style="width:100%">{% endif %}
+  <table><tr><th>국면</th><th class="r">기간</th><th class="r">표본(이력 충분)</th><th class="r">평균 수익률</th><th class="r">평균 최대 낙폭</th><th class="r">최악 낙폭</th><th class="r">낙폭 −10% 이상 비율</th></tr>
+  {% for r in v.regime_rows %}<tr><td>{{ r.label }}</td><td class="r">{{ r.horizon_m | int }}개월</td><td class="r">{{ r.n | num(0) }} ({{ r.n_ok | num(0) }})</td><td class="r">{{ r.mean_return | pct(1, true) }}</td><td class="r">{{ r.mean_mdd | pct(1, true) }}</td><td class="r">{{ r.worst_mdd | pct(1, true) }}</td><td class="r">{{ r.p_mdd_breach | pct(0) }}</td></tr>{% endfor %}
+  </table>
+  <p class="src">기준일 {{ asof_text }} · 검증 기간 {{ v.regime.first }}~{{ v.regime.last }} ({{ v.regime.labeled }}개월) · 출처: output/validation regime_summary.csv. 괄호 = 이력 부족 지표가 없고 적용 가중치가 충분한 달.</p>
+  {% endif %}
+  <h3>한계</h3>
+  <ul class="tight">{% for n in v.notes %}<li>{{ n }}</li>{% endfor %}{% if v.notes_more %}<li class="small">외 {{ v.notes_more }}건 — manifest.json 참고</li>{% endif %}</ul>
+  <p class="src">기준일 {{ asof_text }} · 검증 데이터 마지막 날짜 {{ v.data_end }} · 출처: output/validation/manifest.json.</p>
+</section>
+{% endif %}
+
 </body>
 </html>

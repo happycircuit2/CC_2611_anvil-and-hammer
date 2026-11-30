@@ -19,6 +19,7 @@ ruff check . && ruff format --check .
 python -m anvil_hammer run --asof 2026-11-30 [--full-rescreen] [--flash]   # or PYTHONPATH=src without install
 python -m anvil_hammer fetch --asof 2026-11-30
 python -m anvil_hammer render --asof 2026-11-30
+python -m anvil_hammer backtest [--start …] [--end …] [--only anvil|regime] [--prepare]   # P6 참고용 검증, docs/backtest.md
 ```
 
 CLI exit codes: 0 done, 2 config/arg error, 3 stopped at an unimplemented stage, 4 data/credential error.
@@ -36,6 +37,8 @@ Contracts that later phases build on (change only with justification in the PR):
 - P1 data layer (ADR-0002): adapters `data/krx.py`, `dart.py`, `ecos.py`, `fred.py`, `manual.py`; all HTTP goes through `data/http.HttpClient` (retry/backoff, throttle, `redact()` key masking) created via `common.SourceEnv.client`; `common.raw_cached` reads same-asof raw before calling. `data/registry.py` builds chains (macro is split into per-source indicator groups); `data/fetch.fetch_stage` is `STAGES["fetch"]` — records per-dataset status in `ctx.artifacts["fetch"]`, never raises `DataUnavailable`, merges history datasets with the previous cache. Later stages read with `data.fetch.load_dataset(ctx, name)`. Extra schemas `listings`, `disclosures` are additive.
 
 - P4 (ADR-0005): `portfolio/` (`allocate`·`diff`·`costs`·`stage`) writes `tables/portfolio_*.csv` and `artifacts.portfolio` (also the next issue's diff input); `report/` (`data`·`charts`·`builder`·`stage`, templates in `templates/`) renders `report.pdf` deterministically (fixed PDF dates/id). `render` re-renders from saved snapshot/tables. Needs `.[report]`, Pango, and a Korean font — `apt-get install -y fonts-noto-cjk` (optionally `libharfbuzz-subset0`) or drop Noto Sans KR into `templates/fonts/`; `report/fonts.py` verifies Hangul glyphs for both charts and HTML and fails instead of rendering tofu.
+
+- P6 (ADR-0006): `backtest/` is a separate CLI subcommand, not a pipeline stage. It reuses `anvil.stage.screen` and `regime.assess` on `history.slice_asof(bundle, t)` (every dataset cut to ≤ t; only `forward_returns` reads later prices). Outputs `output/validation/` (contract in `docs/backtest.md`); the report shows optional 부록 B only if `manifest.data_end ≤ asof`. §10 test map: `docs/validation_matrix.md`.
 
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 

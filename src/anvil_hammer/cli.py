@@ -4,6 +4,8 @@
     python -m anvil_hammer fetch  --asof 2026-11-30
     python -m anvil_hammer render --asof 2026-11-30
     python -m anvil_hammer run    --asof 2026-11-30 --flash     # 가설 점검 플래시 (§8.3)
+    python -m anvil_hammer backtest [--start …] [--end …] [--only anvil|regime] [--no-sweep] [--prepare]
+                                    # 참고용 검증 (§10.3, 메인 파이프라인과 분리 — docs/backtest.md)
 
 종료 코드: 0 완료, 2 설정·인자 오류, 3 미구현 단계에서 중단, 4 데이터/자격 증명 오류.
 """
@@ -50,7 +52,58 @@ def _parser() -> argparse.ArgumentParser:
 
     common(sub.add_parser("fetch", help="데이터만 갱신"))
     common(sub.add_parser("render", help="저장된 결과로 보고서만 재렌더"))
+    bt = sub.add_parser("backtest", help="참고용 검증: 모루 분위 백테스트·국면 사후 검증 (§10.3)")
+    bt.add_argument("--start", help="첫 기준일 하한 YYYY-MM-DD (기본: config/backtest.yaml)")
+    bt.add_argument("--end", help="마지막 기준일 상한 YYYY-MM-DD")
+    bt.add_argument("--only", choices=["anvil", "regime"], help="한쪽만 실행")
+    bt.add_argument("--no-sweep", action="store_true", help="파라미터 탐색 변형 생략 (기본값만)")
+    bt.add_argument(
+        "--prepare",
+        action="store_true",
+        help="실제 API 로 과거 시세·재무·매크로를 캐시에 모은다 (네트워크·키 필요, 수 시간)",
+    )
     return p
+
+
+def _backtest(args: argparse.Namespace) -> int:
+    from datetime import date
+
+    from anvil_hammer.backtest.config import load_backtest_config
+    from anvil_hammer.backtest.run import prepare_history, run_backtest
+
+    try:
+        start = parse_asof(args.start) if args.start else None
+        end = parse_asof(args.end) if args.end else None
+        config = load_config(args.root)
+        bt = load_backtest_config(args.root, start=start, end=end)
+        if args.no_sweep:
+            sweep = bt.anvil.sweep.model_copy(update={"enabled": False})
+            bt = bt.model_copy(update={"anvil": bt.anvil.model_copy(update={"sweep": sweep})})
+    except (ValueError, ConfigError) as exc:
+        print(f"설정 오류: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    try:
+        if args.prepare:
+            if bt.start is None or bt.end is None:
+                print("설정 오류: --prepare 에는 --start·--end 가 필요합니다", file=sys.stderr)
+                return EXIT_CONFIG
+            info = prepare_history(config, bt, bt.start, bt.end, today=date.today())
+            print(f"수집 기준일 {len(info['dates'])}개 · 재무 대상 {info.get('tickers', 0)}종목")
+        manifest = run_backtest(config, bt, only=args.only)
+    except ConfigError as exc:
+        print(f"설정 오류: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    except (DataUnavailable, MissingCredentialError) as exc:
+        print(f"데이터 오류: {exc}", file=sys.stderr)
+        return EXIT_DATA
+    print(
+        f"참고용 검증 산출물: {config.path(bt.output_dir)} (데이터 마지막 날짜 {manifest.get('data_end')})"
+    )
+    for part in ("anvil", "regime"):
+        info = manifest.get(part)
+        if info:
+            print(f"  {part:<7} {info['status']} · {'; '.join(info.get('notes', [])[:2])}")
+    return EXIT_OK
 
 
 def _print_fetch_summary(summary: dict | None) -> None:
@@ -77,6 +130,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
     install_log_redaction()  # 로그에 API 키가 섞이지 않게 (DART·ECOS·FRED 는 키가 URL 에 있음)
+    if args.command == "backtest":
+        return _backtest(args)
     try:
         asof = parse_asof(args.asof)
     except ValueError as exc:
