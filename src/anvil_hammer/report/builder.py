@@ -17,7 +17,6 @@ from typing import Any
 import jinja2
 import pandas as pd
 
-from anvil_hammer import __version__
 from anvil_hammer.report import charts
 from anvil_hammer.report.data import Inputs, macro_series
 from anvil_hammer.report.fmt import FILTERS, num
@@ -91,7 +90,6 @@ def _thesis_view(t: dict[str, Any]) -> dict[str, Any]:
 def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     cfg = inp.ctx.config
     st = cfg.settings
-    colors = st.report.colors
     charts.setup(st.report.font)
     hm, an, pf = inp.hammer, inp.anvil, inp.portfolio
     w = pf.get("weights") or {}
@@ -181,7 +179,7 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     # 체크리스트
     pos_unrev = [p for p in positions if p.get("haircut")]
     pending_thesis = [t for t in theses if t["card_status"] == "draft"]
-    drafts_auto = [d for d in hm.get("drafts") or []]
+    drafts_auto = list(hm.get("drafts") or [])
     policy = inp.table("policy")
 
     fetch_ds = (inp.fetch.get("datasets") or {}) if inp.fetch else {}
@@ -202,16 +200,12 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     if not gate_fail.empty:
         g = gate_fail.groupby(["gate", "label", "result"], sort=True).size().reset_index(name="n")
         gate_fail_rows = g.to_dict("records")
-    hr = an.get("holdings_review") or {}
 
     return {
         "title": TITLE,
-        "asof": inp.asof,
         "asof_text": f"{inp.asof:%Y-%m-%d}",
         "issue": _issue_label(inp),
         "preset": st.risk_preset,
-        "version": __version__,
-        "colors": colors,
         "disclaimer": DISCLAIMER,
         "img": img,
         "regime": reg,
@@ -226,11 +220,9 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "hedge": pf.get("hedge"),
         "blocks": blocks,
         "dash_summary": hm.get("dashboard") or {},
-        "regime_components": inp.table("regime_components"),
         "policy": policy,
         "anvil": an,
         "funnel": fun,
-        "exclusions": an.get("exclusions") or {},
         "score_rows": score_rows,
         "positions": positions,
         "hammer_rows": hammer_rows,
@@ -238,9 +230,7 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "cash_row": cash_row,
         "diff_rows": diff_rows,
         "costs": pf.get("costs") or {},
-        "excluded": pf.get("excluded") or [],
         "pf_notes": pf.get("notes") or [],
-        "holdings": hr,
         "holdings_rows": inp.table("holdings_review"),
         "pos_unrev": pos_unrev,
         "pending_thesis": pending_thesis,
@@ -249,14 +239,16 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "instruments": (hm.get("instruments") or {}),
         "inst_themes": (hm.get("instruments") or {}).get("themes") or {},
         "params": _params(cfg),
-        "hm_notes": hm.get("notes") or [],
+        "pdict": {
+            "margin_badge": f"{st.anvil.valuation.margin_of_safety_badge:.0%}",
+            "haircut": f"{st.anvil.unreviewed_qualitative_haircut:.0%}",
+        },
         "caps": {
             "stock": st.anvil.per_stock_cap,
             "sector": st.anvil.per_sector_cap,
             "min": st.anvil.min_holdings,
             "top_n": top_n,
         },
-        "sections": SECTIONS,
     }
 
 

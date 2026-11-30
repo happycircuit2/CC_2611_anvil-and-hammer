@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-NA = "—"
+from anvil_hammer.hammer.stage import NA
 
 
 def is_na(v: Any) -> bool:

@@ -13,7 +13,7 @@ from anvil_hammer.config import load_config
 from anvil_hammer.data.store import ParquetCache
 from hammer_data import full_macro, sample_etp
 
-ASOF = date(2026, 11, 30)
+ASOF = D.ASOF
 NOOP = lambda ctx: None  # noqa: E731
 
 

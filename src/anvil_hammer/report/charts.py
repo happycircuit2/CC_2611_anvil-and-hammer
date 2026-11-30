@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import functools
 import io
 import logging
 from typing import Any
@@ -24,9 +25,9 @@ DPI = 300
 ANVIL, HAMMER, CASH = "#1F3A5F", "#D9622B", "#8A8F98"
 INK, MUTED, GRID = "#1D2733", "#5B6572", "#E3E6EA"
 FONT_CANDIDATES = ["Noto Sans KR", "Noto Sans CJK KR", "Pretendard", "NanumGothic", "Malgun Gothic"]
-NA = "—"
 
 
+@functools.lru_cache(maxsize=4)
 def korean_font(preferred: str | None = None) -> str | None:
     have = {f.name for f in font_manager.fontManager.ttflist}
     for name in ([preferred] if preferred else []) + FONT_CANDIDATES:

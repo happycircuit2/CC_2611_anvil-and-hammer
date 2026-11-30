@@ -107,7 +107,7 @@ def fill_with_caps(
         # 스케일 s: 모든 종목에 s·raw 를 주되, 종목·업종 여유를 넘지 않는 최대 s
         s = left / total
         for k in free:
-            s = min(s, headroom[k] / raw[k]) if raw[k] > 0 else s
+            s = min(s, headroom[k] / raw[k])
         by_sector: dict[str, float] = {}
         for k in free:
             by_sector[sectors[k]] = by_sector.get(sectors[k], 0.0) + raw[k]
@@ -130,8 +130,6 @@ def fill_with_caps(
             elif sector_sum[sectors[k]] >= sector_cap - EPS:
                 frozen.add(k)
                 binding[k] = "업종 상한"
-        if not progressed and not (set(free) - frozen):
-            break
         if not progressed:
             break
     unallocated = max(0.0, budget - sum(w.values()))

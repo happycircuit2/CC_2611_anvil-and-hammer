@@ -85,7 +85,7 @@ class SourceEnv:
             raise DataSourceError(
                 source, f"{module} 미설치 ({exc.name}) — pip install -e '.[sources]'"
             ) from None
-        except Exception as exc:  # noqa: BLE001
+        except (ValueError, OSError) as exc:
             # pykrx 는 import 시점에 KRX 로그인을 시도한다 — 응답이 깨지면 JSON 오류 등이 import 에서 난다.
             # 메시지에 자격 증명이 섞일 수 있어 예외 형식만 남기고 다음 원천으로 넘어가게 한다.
             raise DataSourceError(

@@ -62,9 +62,7 @@ def hammer_state(hammer: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
-def _reason_missing(
-    ticker: str, alloc: Allocation, cand_tickers: set[str], ranks: dict[str, int | None]
-) -> str:
+def _reason_missing(ticker: str, alloc: Allocation, cand_tickers: set[str]) -> str:
     for e in alloc.excluded:
         if e["ticker"] == ticker:
             return e["reason"]
@@ -80,9 +78,9 @@ def diff_table(
     cand_tickers: set[str],
     names: dict[str, str],
 ) -> pd.DataFrame:
-    rows: list[dict[str, Any]] = []
     if not prev:
         return pd.DataFrame(columns=DIFF_COLUMNS)
+    rows: list[dict[str, Any]] = []
     prev_anvil = {str(t): float(w or 0) for t, w in (prev.get("anvil") or {}).items()}
     new_anvil = {p.ticker: p for p in alloc.positions if p.weight > 0}
     pnames = prev.get("names") or {}
@@ -92,7 +90,7 @@ def diff_table(
         if pw <= 0 and p:
             change, note = "신규 편입", f"순위 {p.rank}" if p.rank else ""
         elif p is None:
-            change, note = "제외", _reason_missing(t, alloc, cand_tickers, {})
+            change, note = "제외", _reason_missing(t, alloc, cand_tickers)
         elif abs(nw - pw) >= MIN_WEIGHT_CHANGE:
             change, note = "비중 변경", "회전율 억제로 유지" if p.retained else ""
         else:
