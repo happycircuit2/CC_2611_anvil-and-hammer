@@ -196,9 +196,7 @@ def test_listings_from_fdr_cache(tmp_path):
     def fdr(url, params, headers):
         if url.endswith("/krx/2026-11-27.csv"):
             return FakeResponse(200, fixture_bytes("fdr/krx_2026-11-27.csv"))
-        if url.endswith("/desc/2026-11-27.csv"):
-            return FakeResponse(200, fixture_bytes("fdr/desc_2026-11-27.csv"))
-        return FakeResponse(404)
+        return fdr_desc_handler(url, params, headers)
 
     df = krx.FdrCacheListings(make_env(tmp_path, FakeSession([("githubusercontent", fdr)]))).fetch(
         ASOF
@@ -207,6 +205,56 @@ def test_listings_from_fdr_cache(tmp_path):
     assert by.loc["000010", "industry"] == "통신 및 방송 장비 제조업"
     assert by.loc["000030", "is_halted"]
     assert "000070" not in by.index  # KONEX 제외
+
+
+def fdr_desc_handler(url, params, headers):
+    if url.endswith("/desc/2026-11-27.csv"):
+        return FakeResponse(200, fixture_bytes("fdr/desc_2026-11-27.csv"))
+    return FakeResponse(404)
+
+
+def test_open_api_listings_industry_from_fdr_desc(tmp_path, session, keyed):
+    """Open API 에는 업종이 없어 같은 거래일(기준정보일)의 FDR desc 파일로 industry 를 채운다."""
+    session.add("raw.githubusercontent.com", fdr_desc_handler)
+    df = krx.KrxOpenApiListings(make_env(tmp_path, session)).fetch(ASOF)
+    validate(df, LISTINGS)
+    by = df.set_index("ticker")
+    assert by.loc["000010", "industry"] == "통신 및 방송 장비 제조업"
+    assert by.loc["000020", "industry"] == "기초 의약물질 제조업"
+    assert by.loc["000030", "industry"] == "은행 및 저축기관"
+    assert pd.isna(by.loc["000060", "industry"])  # desc 의 Industry 가 빈 칸
+    assert pd.isna(by.loc["000015", "industry"])  # 우선주는 desc 에 없음
+    assert "000099" not in by.index  # desc 에만 있는 코드는 행을 만들지 않는다
+    fdr_urls = [c["url"] for c in session.calls if "githubusercontent" in c["url"]]
+    assert fdr_urls == [f"{krx.FDR_CACHE_BASE}/desc/2026-11-27.csv"]
+    assert (
+        "업종(industry)은 FDR 캐시 desc(2026-11-27) Industry 열로 보강 (3/7종목)"
+        in df.attrs["notes"]
+    )
+    # 재실행은 raw 만 읽어 같은 결과 (FDR·KRX 모두 네트워크 없음)
+    dead = FakeSession()
+    again = krx.KrxOpenApiListings(make_env(tmp_path, dead)).fetch(ASOF)
+    pd.testing.assert_frame_equal(df, again)
+    assert dead.calls == []
+
+
+@pytest.mark.parametrize(
+    "fdr_route, expected",
+    [
+        (None, "접근 실패"),  # 경로 없음 → ConnectionError → DataSourceError
+        (FakeResponse(404), "파일 없음"),
+        (FakeResponse(200, b"Code,Name\n000010,x\n"), "형식 오류"),  # Industry 열 없음
+    ],
+)
+def test_open_api_listings_survive_fdr_failure(tmp_path, session, keyed, fdr_route, expected):
+    """FDR 에 닿지 못해도 KRX 원천은 실패하지 않는다 — industry 결측 + 메모."""
+    if fdr_route is not None:
+        session.add("raw.githubusercontent.com", fdr_route)
+    df = krx.KrxOpenApiListings(make_env(tmp_path, session)).fetch(ASOF)
+    validate(df, LISTINGS)
+    assert df["industry"].isna().all() and len(df) == 7
+    notes = [n for n in df.attrs["notes"] if n.startswith("업종(industry)")]
+    assert len(notes) == 1 and "desc(2026-11-27)" in notes[0] and expected in notes[0]
 
 
 def test_naver_snapshot_only_for_recent_asof(tmp_path):

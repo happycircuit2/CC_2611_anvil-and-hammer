@@ -1,3 +1,6 @@
 ﻿,Code,Name,Market,Sector,Industry,Products,ListingDate,SettleMonth,Representative,HomePage,Region
 0,000010,샘플전자,KOSPI,,통신 및 방송 장비 제조업,반도체,1975-06-11,12월,홍길동,http://example.com,경기도
 1,000020,샘플바이오,KOSDAQ,우량기업부,기초 의약물질 제조업,원료의약품,2015-03-01,12월,홍길동,http://example.com,서울특별시
+2,000030,샘플정지,KOSPI,,은행 및 저축기관,예금·대출,1980-01-04,12월,홍길동,http://example.com,서울특별시
+3,000060,샘플관리,KOSDAQ,관리종목(소속부없음),,,2010-07-01,12월,홍길동,http://example.com,경기도
+4,000099,샘플미상장,KOSPI,,기타 금융업,지주회사,2001-01-01,12월,홍길동,http://example.com,서울특별시

@@ -19,7 +19,7 @@ from fakes import FakeSession, fixture_json, make_env, ok
 from test_dart import KEY as DART_KEY
 from test_dart import annual, dart_handler
 from test_krx import KEY as KRX_KEY
-from test_krx import krx_handler
+from test_krx import fdr_desc_handler, krx_handler
 from test_macro import ECOS_KEY, FRED_KEY, ecos_handler
 
 ASOF = date(2026, 11, 30)
@@ -46,6 +46,7 @@ def full_session():
             ("opendart.fss.or.kr", dart_handler),
             ("ecos.bok.or.kr", ecos_handler),
             ("api.stlouisfed.org", fred_handler),
+            ("raw.githubusercontent.com", fdr_desc_handler),  # listings 업종 보강 (FDR desc)
         ]
     )
 
@@ -77,6 +78,9 @@ def test_fetch_all_datasets(project, keyed):
     assert summary["unavailable"] == []
     for name in ("listings", "prices", "etp_master"):
         assert ds[name]["status"] == "ok" and ds[name]["source"] == "krx_openapi"
+    assert any("FDR 캐시 desc(2026-11-27)" in n for n in ds["listings"]["notes"])
+    lst = env.cache.get("listings", ASOF).set_index("ticker")
+    assert lst.loc["000010", "industry"] == "통신 및 방송 장비 제조업"  # KRX 원천 + FDR 업종
     assert ds["fundamentals"]["source"] == "dart" and ds["fundamentals"]["rows"] > 0
     assert ds["corp_actions"]["status"] == ds["disclosures"]["status"] == "ok"
     macro = ds["macro"]
