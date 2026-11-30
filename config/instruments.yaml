@@ -1,13 +1,38 @@
 # 망치 수단 매핑 (사양서 §5.7) — 종목코드 하드코딩 금지, KRX ETP 마스터에서 자동 선별
+# 일치 규칙(P3, hammer/instruments.py): 공백을 지우고 대문자로 바꾼 기초지수명 또는 상품명에
+#   underlying_keywords 중 하나가 들어 있고 exclude_keywords 는 하나도 없으며, 배율이 leverage 에 있을 것.
+# exclude_keywords: 커버드콜·채권혼합·섹터 지수처럼 테마 노출이 다른 상품을 뺀다 (2026-11-27 실제 ETP 마스터로 확인).
 themes:
-  kospi_beta:  { underlying_keywords: ["코스피 200", "KOSPI 200"], leverage: [1, -1, 2, -2] }
+  kospi_beta:
+    underlying_keywords: ["코스피 200", "KOSPI 200"]
+    leverage: [1, -1, 2, -2]
+    exclude_keywords: ["커버드콜", "혼합", "고배당", "금융", "정보기술", "에너지", "중소형", "동일가중",
+                       "ESG", "경기", "건설", "가치", "산업재", "소비재", "중공업", "초대형", "철강",
+                       "커뮤니케이션", "TOP 10", "코스닥150"]
   usdkrw:      { underlying_keywords: ["미국달러선물"], leverage: [1, -1, 2, -2] }
   jpykrw:      { underlying_keywords: ["엔선물"], leverage: [1, -1] }
-  kr_duration: { underlying_keywords: ["국고채 10년", "국고채10년", "국채 30년"], leverage: [1] }
-  gold:        { underlying_keywords: ["금현물", "골드선물"], leverage: [1] }
+  kr_duration:
+    underlying_keywords: ["국고채 10년", "국고채10년", "국채 30년"]
+    leverage: [1]
+    exclude_keywords: ["미국", "일본", "커버드콜", "풋라이트", "엔비디아"]
+  gold:
+    underlying_keywords: ["금현물", "골드선물"]
+    leverage: [1]
+    exclude_keywords: ["혼합", "S&P500"]
   crude:       { underlying_keywords: ["WTI"], leverage: [1, -1] }
-  us_equity:   { underlying_keywords: ["S&P500", "나스닥100"], leverage: [1] }
-  semis:       { underlying_keywords: ["반도체"], leverage: [1] }
+  us_equity:
+    underlying_keywords: ["S&P500", "나스닥100"]
+    leverage: [1]
+    exclude_keywords: ["커버드콜", "COVERED CALL", "BUYWRITE", "혼합", "BLEND", "T-BILLS", "VIX",
+                       "SECTOR", "EQUAL WEIGHT", "ARISTOCRATS", "GROWTH", "YEN HEDGED", "채권"]
+    # 해외 기초자산 ETF 는 KRX 종가와 전일 미국 종가 기준 NAV 의 시차로 괴리율이 2~3% 로 보인다
+    # (2026-11-27 S&P500·나스닥100 1배 ETF 전부 1.8~2.9%). 전역 1% 를 쓰면 후보가 0 이 되어 3% 로 완화.
+    max_abs_tracking_gap: 0.03
+  semis:
+    underlying_keywords: ["반도체"]
+    leverage: [1]
+    exclude_keywords: ["미국", "일본", "중국", "CHINA", "JAPAN", "NYSE", "PHLX", "US LISTED", "US TECH",
+                       "글로벌", "한·중", "커버드콜", "채권혼합"]
 
 selection_rules:
   min_aum_krw: 50_000_000_000
