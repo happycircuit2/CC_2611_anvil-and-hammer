@@ -18,6 +18,7 @@ falsification:
   - metric: us_kr_rate_gap
     rule: "change_3m <= -0.5"
 instrument_candidates: [usdkrw]
+ref_metric: usdkrw              # entry_ref·target·stop 이 표시된 지표 (P3)
 entry_ref: 1430
 target: 1520
 stop: 1395
