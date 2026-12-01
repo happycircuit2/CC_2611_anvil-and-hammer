@@ -42,6 +42,7 @@ from anvil_hammer.data.base import DataSource
 from anvil_hammer.data.common import (
     SourceEnv,
     add_note,
+    quiet_stdout,
     raw_cached,
     sort_frame,
     to_number,
@@ -756,7 +757,8 @@ def _pykrx(env: SourceEnv) -> Any:
 
 def _pykrx_call(source: str, fn: Any, *args: Any, **kw: Any) -> pd.DataFrame:
     try:
-        df = fn(*args, **kw)
+        with quiet_stdout(source):  # 세션 만료 시 재로그인 메시지(로그인 ID 포함 가능) 숨김
+            df = fn(*args, **kw)
     except Exception as exc:  # noqa: BLE001
         raise DataSourceError(source, f"pykrx 오류: {type(exc).__name__}: {exc}") from None
     if df is None or len(df) == 0:

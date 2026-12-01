@@ -107,7 +107,8 @@ CSV 는 UTF-8(BOM 없음), 줄바꿈 `\n`, **결측은 `—`** (`pd.read_csv(pat
 
 - pykrx 는 `KRX_ID`/`KRX_PW` 로그인이 필요하다(2026-11-30 실호출로 투자자별 매매·KOSPI PER/PBR 조회 확인, 국면 coverage 1.0). 로그인은 `import pykrx` 시점에 일어나 응답이 깨지면 import 가 실패하므로 `import_optional` 이 이를 `DataSourceError` 로 바꿔 다음 원천으로 넘긴다. 자격 증명이 없으면 이 네 지표는 결측이고 `foreign_selling_z` 가 빠진다.
   국면에서 `foreign_selling_z`(가중 0.15)가 빠지고 남은 가중치로 재정규화된다(coverage 0.85).
-  쏠림 대리 지표 중 2개가 빠지고, 수동 CSV(`margin_debt_to_mktcap`, `investor_deposits`)도 없으면 단계 판정 신뢰도는 모두 low.
+  쏠림 대리 지표(개인 순매수 집중도·레버리지 ETF 거래대금 비중) 중 개인 순매수 집중도가 빠지면 단계 판정 신뢰도는 모두 low.
+- 신용융자잔고/시총·투자자예탁금(FreeSIS)은 수동 CSV 입력이 필요해 사용자 결정(2026-12-01)으로 지표에서 뺐다. 쏠림 대리 지표는 KRX 2개만 쓴다.
 - KRX 지수 계열은 수집 기간이 짧다(약 260거래일): VKOSPI Z 는 약 1년 이력(`short_history`), 200일선 괴리·레버리지 ETF 비중은 Z "—".
   macro 캐시가 매월 병합되므로 이력은 호를 거듭할수록 길어진다.
 - 금·미국 지수·반도체 가격 시리즈는 수집하지 않아 해당 테마 단계는 "—" (지표를 추가하고 `stages.themes` 에 `price` 를 지정하면 된다).

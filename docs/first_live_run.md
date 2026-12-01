@@ -58,7 +58,6 @@ pytest -m network -v
 
 ### 1.4 데이터·설정 점검
 
-- [ ] `data/manual/` 에 신용융자잔고·투자자예탁금 CSV (없으면 2개 지표가 결측 — 허용). 형식은 `data/manual/README.md`.
 - [ ] `config/tax.yaml` 은 자리표시(null) 상태가 맞다 — 세율을 확인해 직접 입력하기 전까지 보고서는 "거래세 미포함" 이라고 표시한다.
 - [ ] `config/settings.yaml` 의 `calendar`(금통위·FOMC·공시 마감) 를 해당 연도로 채웠는지 (비어 있어도 동작).
 - [ ] `theses/` 에는 예시 카드(`H-EXAMPLE`, draft) 뿐이어도 된다. 활성 가설이 없으면 망치는 비중 0, 자동 초안만 나온다.
@@ -122,8 +121,7 @@ EOF
 
 ### 4.2 결측 지표 목록
 
-`artifacts.fetch` 의 결측 지표(macro)와 PDF 의 "데이터 상태"(부록)를 대조한다. 허용되는 결측: 수동 CSV 를 안 넣었다면 `margin_debt_to_mktcap`,
-`investor_deposits`; `KRX_ID`/`KRX_PW` 가 없다면 외국인·개인 순매수·KOSPI PER/PBR. 그 밖의 지표가 결측이면 §runbook 5.1.
+`artifacts.fetch` 의 결측 지표(macro)와 PDF 의 "데이터 상태"(부록)를 대조한다. 허용되는 결측: `KRX_ID`/`KRX_PW` 가 없다면 외국인·개인 순매수·KOSPI PER/PBR. 그 밖의 지표가 결측이면 §runbook 5.1.
 
 ### 4.3 P5 최대주주(`hyslrSttus`) 실호출 형식 확인
 

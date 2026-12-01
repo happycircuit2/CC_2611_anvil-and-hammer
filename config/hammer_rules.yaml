@@ -25,8 +25,8 @@ indicators:                      # 대시보드 지표 id → 원천·시리즈 
   credit_liquidity:
     - { id: household_credit_yoy, source: ecos }
     - { id: m2_yoy, source: ecos }
-    - { id: margin_debt_to_mktcap, source: manual }   # FreeSIS 접근 불가 시 수동 CSV
-    - { id: investor_deposits, source: manual }
+    # 신용융자잔고/시총·투자자예탁금(FreeSIS)은 클라우드에서 접속되지 않아 수동 CSV 가 필요했다 →
+    # 사용자 결정(2026-12-01)으로 제외. 다시 넣으려면 `{ id: ..., source: manual }` 과 data/manual/*.csv.
   sentiment_valuation:
     - { id: kospi_pbr, source: krx }
     - { id: kospi_per, source: krx }
@@ -61,7 +61,7 @@ stages:                          # 붐-버스트 단계 (§5.3 b) — 판정 규
   themes:                        # 테마 → 단계 판정 입력 (지표 id). 가격 시리즈가 없는 테마는 단계 "—"
     kospi_beta:
       price: kospi
-      crowding: [margin_debt_to_mktcap, retail_net_buy_concentration, leveraged_etf_value_share, investor_deposits]
+      crowding: [retail_net_buy_concentration, leveraged_etf_value_share]
       fundamentals: { exports_yoy: 1 }
     usdkrw:
       price: usdkrw

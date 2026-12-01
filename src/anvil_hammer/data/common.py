@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import logging
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +20,36 @@ from anvil_hammer.config import FetchConfig, get_api_key
 from anvil_hammer.data.http import HttpClient, HttpSettings, default_sleep
 from anvil_hammer.data.store import ParquetCache, RawStore
 from anvil_hammer.errors import DataSourceError
+
+log = logging.getLogger(__name__)
+
+#: 숨긴 표준출력에 이 낱말이 있으면 (내용은 빼고) 경고만 남긴다
+_STDOUT_ALERT = ("실패", "비밀번호", "오류", "error", "Error")
+
+
+@contextlib.contextmanager
+def quiet_stdout(source: str) -> Iterator[None]:
+    """서드파티 라이브러리의 print 출력을 숨긴다.
+
+    pykrx 는 KRX 로그인(import 시점·세션 만료 시) 때 로그인 ID 를 표준출력에 그대로 찍는다. 자격 증명이
+    로그·터미널에 남지 않도록 출력을 버리고, 실패 신호가 있으면 내용 없이 경고만 남긴다.
+    pykrx 호출은 순차 실행이므로 전역 sys.stdout 교체로 충분하다.
+    """
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            yield
+    finally:
+        text = buf.getvalue()
+        if text:
+            if any(w in text for w in _STDOUT_ALERT):
+                log.warning(
+                    "%s: 라이브러리 출력에 실패 신호가 있음 (자격 증명 보호를 위해 내용 생략)",
+                    source,
+                )
+            else:
+                log.debug("%s: 라이브러리 표준출력 %d줄 숨김", source, text.count("\n"))
+
 
 #: 원천 이름 → 키 환경변수 (`config.Settings.api_keys_env` 로 덮어쓸 수 있다)
 DEFAULT_KEY_ENV = {
@@ -76,11 +109,12 @@ class SourceEnv:
     def import_optional(self, module: str, source: str) -> Any:
         """선택 의존성(pykrx, FinanceDataReader)을 불러온다. 없으면 `DataSourceError`."""
         try:
-            if self.importer is not None:
-                return self.importer(module)
-            import importlib
+            with quiet_stdout(source):  # pykrx 는 import 시점에 로그인하며 로그인 ID 를 print 한다
+                if self.importer is not None:
+                    return self.importer(module)
+                import importlib
 
-            return importlib.import_module(module)
+                return importlib.import_module(module)
         except ImportError as exc:
             raise DataSourceError(
                 source, f"{module} 미설치 ({exc.name}) — pip install -e '.[sources]'"
