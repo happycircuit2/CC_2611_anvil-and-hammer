@@ -10,7 +10,7 @@ import pytest
 
 from anvil_hammer import pipeline
 from anvil_hammer.portfolio import costs, diff
-from anvil_hammer.portfolio.allocate import Allocation, Position
+from anvil_hammer.portfolio.allocate import Allocation, Position, allocate
 from report_data import ASOF, NOOP, full_project, make_ctx, run_all
 
 
@@ -133,3 +133,43 @@ def test_portfolio_stage_without_anvil_table(project):
     art = ctx.artifacts["portfolio"]
     assert art["status"] == "unavailable" and art["weights"]["cash"] == pytest.approx(1.0)
     shutil.rmtree(ctx.output_dir)
+
+
+def test_costs_prev_market_fallback_and_unknown_market(project):
+    """직전 호 보유 종목이 이번 후보 표에 없어도(시장 미상) 비용을 '—' 로 만들지 않는다 — 그 종목만 거래세에서 제외."""
+    cfg = make_ctx(project).config
+    pos = [Position("A", "a", "x", 1, 60, 0.1, "완료", False, False, 1.0, weight=0.10)]
+    alloc = Allocation("Neutral", 0.1, 0.0, 0.9, positions=pos)
+    prev = {"anvil": {"A": 0.04, "B": 0.06}, "markets": {"B": "KOSPI"}}
+    c = costs.estimate(cfg, alloc, prev, {}, {})
+    assert not any("시장 구분을 알 수 없는" in n for n in c["notes"])  # 직전 호 시장으로 해결
+    c2 = costs.estimate(cfg, alloc, {"anvil": {"A": 0.04, "B": 0.06}}, {}, {})
+    assert any("시장 구분을 알 수 없는" in n and "B" in n for n in c2["notes"])
+    assert c2["commission_cost"] == pytest.approx(0.12 * cfg.settings.costs.commission)
+    assert c2["estimated_cost"] == pytest.approx(c2["commission_cost"])  # 세율 입력 전에도 표시
+    assert c2["transaction_tax_cost"] == 0.0
+
+
+def test_hammer_cap_scales_thesis_weights_proportionally(project):
+    from anvil_hammer.portfolio.stage import scale_hammer
+
+    cfg = make_ctx(project).config
+    ham = {
+        "proposed_weight": 0.30,
+        "regime": {"label_for_allocation": "Risk-Off"},
+        "theses": [{"id": "T1", "weight": 0.20}, {"id": "T2", "weight": 0.10}],
+    }
+    alloc = allocate(None, ham, cfg, set())
+    cap = 1.0 - alloc.cash_target
+    if cap >= 0.30:  # 현금 목표가 작아 축소가 없으면 총량을 키워 강제
+        ham["proposed_weight"] = 2 * cap
+        ham["theses"] = [{"id": "T1", "weight": cap}, {"id": "T2", "weight": cap}]
+        alloc = allocate(None, ham, cfg, set())
+    assert alloc.hammer_weight == pytest.approx(cap) and alloc.hammer_scale < 1.0
+    scaled = scale_hammer(ham, alloc.hammer_scale)
+    assert sum(t["weight"] for t in scaled["theses"]) == pytest.approx(alloc.hammer_weight)
+    ratio = [
+        t["weight"] / o["weight"] for t, o in zip(scaled["theses"], ham["theses"], strict=True)
+    ]
+    assert ratio[0] == pytest.approx(ratio[1])
+    assert scale_hammer(ham, 1.0) is ham

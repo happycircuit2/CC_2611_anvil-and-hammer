@@ -9,11 +9,13 @@
 
 from __future__ import annotations
 
+import base64
 import calendar
 import contextlib
 import hashlib
 import logging
 import os
+import re
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -355,10 +357,28 @@ def _fixed_source_date(asof: date) -> Iterator[None]:
             os.environ["SOURCE_DATE_EPOCH"] = old
 
 
+_IMG_SRC = re.compile(r'(<img\b[^>]*?\bsrc=")(charts/[^"]+)(")')
+
+
+def inline_images(html: str, out: Path) -> str:
+    """`charts/…png` 상대 경로를 data URI 로 바꾼다 — WeasyPrint 가 이미지 XObject 이름에 절대 경로를 쓰므로,
+    출력 폴더 경로와 무관하게 같은 PDF 바이트가 되도록 PDF 용 HTML 에만 적용한다 (report.html 은 상대 경로 유지)."""
+
+    def sub(m: re.Match[str]) -> str:
+        path = out / m.group(2)
+        if not path.is_file():
+            return m.group(0)
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        return f"{m.group(1)}data:image/png;base64,{b64}{m.group(3)}"
+
+    return _IMG_SRC.sub(sub, html)
+
+
 def write_pdf(html: str, out: Path, name: str, asof: date) -> Path:
     """HTML → `out/name` (PDF 식별자는 내용 해시, 시각은 기준일로 고정). WeasyPrint 가 없으면 ImportError."""
     from weasyprint import HTML  # report 엑스트라 — 지연 import
 
+    html = inline_images(html, out)
     ident = hashlib.sha256(html.encode("utf-8")).hexdigest()[:32]
     with _fixed_source_date(asof):
         pdf = HTML(string=html, base_url=str(out)).write_pdf(

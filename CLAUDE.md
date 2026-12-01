@@ -20,6 +20,7 @@ python -m anvil_hammer run --asof 2026-11-30 [--full-rescreen] [--flash]   # or 
 python -m anvil_hammer fetch --asof 2026-11-30
 python -m anvil_hammer render --asof 2026-11-30
 python -m anvil_hammer backtest [--start …] [--end …] [--only anvil|regime] [--prepare]   # P6 참고용 검증, docs/backtest.md
+bash scripts/cloud_setup.sh        # 새 클라우드 세션: apt(Pango·Noto CJK) + pip install -e ".[dev,report]" (멱등)
 ```
 
 CLI exit codes: 0 done, 2 config/arg error, 3 stopped at an unimplemented stage, 4 data/credential error.
@@ -39,6 +40,9 @@ Contracts that later phases build on (change only with justification in the PR):
 - P4 (ADR-0005): `portfolio/` (`allocate`·`diff`·`costs`·`stage`) writes `tables/portfolio_*.csv` and `artifacts.portfolio` (also the next issue's diff input); `report/` (`data`·`charts`·`builder`·`stage`, templates in `templates/`) renders `report.pdf` deterministically (fixed PDF dates/id). `render` re-renders from saved snapshot/tables. Needs `.[report]`, Pango, and a Korean font — `apt-get install -y fonts-noto-cjk` (optionally `libharfbuzz-subset0`) or drop Noto Sans KR into `templates/fonts/`; `report/fonts.py` verifies Hangul glyphs for both charts and HTML and fails instead of rendering tofu.
 
 - P6 (ADR-0007): `backtest/` is a separate CLI subcommand, not a pipeline stage. It reuses `anvil.stage.screen` and `regime.assess` on `history.slice_asof(bundle, t)` (every dataset cut to ≤ t; only `forward_returns` reads later prices). Outputs `output/validation/` (contract in `docs/backtest.md`); the report shows optional 부록 B only if `manifest.data_end ≤ asof`. §10 test map: `docs/validation_matrix.md`.
+
+- P5 (ADR-0006): 모루 근거·정성 초안(`anvil_evidence.csv`, `qualitative_drafts/`, DART `hyslrSttus` 최대주주), 보유 내역 점검(`paths.holdings`, `docs/holdings.md`), 가설 점검 플래시(`run --flash`, `report/flash.py`).
+- P7 (ADR-0008): 운영 문서 `docs/runbook.md`(월간 절차·장애·연간 점검·정기 실행 *제안*), `docs/first_live_run.md`. 정기 실행(예약 작업·`/loop`)은 **만들지 않았다** — 사용자가 첫 실데이터 실행 확인 후 결정. `report.builder.write_pdf` 는 PDF 용 HTML 의 차트를 data URI 로 인라인해 출력 폴더와 무관하게 같은 바이트를 낸다. `artifacts.portfolio.markets`(보유 종목 시장)는 다음 호 거래비용 추정의 대체 원천.
 
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 

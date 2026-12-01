@@ -52,6 +52,9 @@ class Allocation:
     cash_target: float
     hammer_weight: float
     anvil_budget: float
+    hammer_scale: float = (
+        1.0  # 망치 총량을 줄였을 때 가설별 제안 비중에 곱할 비율 (1.0 = 축소 없음)
+    )
     positions: list[Position] = field(default_factory=list)
     excluded: list[dict[str, str]] = field(default_factory=list)
     unallocated: float = 0.0  # 상한 때문에 배정하지 못해 현금으로 넘어간 몫
@@ -217,8 +220,10 @@ def allocate(
     cash = float(getattr(st.cash_target, key))
     hammer_w = float((hammer or {}).get("proposed_weight") or 0.0)
     notes: list[str] = []
+    hammer_scale = 1.0
     if hammer_w > 1.0 - cash:
-        notes.append("망치 제안 비중이 100% − 현금을 넘어 줄임")
+        notes.append("망치 제안 비중이 100% − 현금을 넘어 가설별 제안 비중을 같은 비율로 줄임")
+        hammer_scale = max(0.0, 1.0 - cash) / hammer_w
         hammer_w = 1.0 - cash
     budget = max(0.0, 1.0 - cash - hammer_w)
     chosen, excluded, cnotes = anvil_candidates(
@@ -251,6 +256,7 @@ def allocate(
         cash_target=cash,
         hammer_weight=hammer_w,
         anvil_budget=budget,
+        hammer_scale=hammer_scale,
         positions=chosen,
         excluded=excluded,
         unallocated=unalloc,

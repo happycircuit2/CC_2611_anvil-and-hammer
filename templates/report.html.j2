@@ -163,8 +163,9 @@
   <p class="src">기준일 {{ asof_text }} · 출처: 불균형(|Z|≥2) 지표 기반 자동 초안 (사양서 §5.5).</p>
   {% if instruments.get('notices') %}<div class="notice">{% for n in instruments.get('notices') %}<p>{{ n }}</p>{% endfor %}</div>{% endif %}
   {% if inst_themes %}
+  <div class="keep">
   <h3>테마별 수단 후보 (통과 / 일치)</h3>
-  <table><tr><th>테마</th><th class="r">일치</th><th class="r">통과</th></tr>
+  <table class="short"><tr><th>테마</th><th class="r">일치</th><th class="r">통과</th></tr>
   {% for k, v in inst_themes.items() %}<tr><td>{{ k }}</td><td class="r">{{ v.get('matched') | text }}</td><td class="r">{{ v.get('eligible') | text }}</td></tr>{% endfor %}</table>
   <p class="src">기준일 {{ asof_text }} · 출처: KRX ETF/ETN 일별매매정보. 필터: 순자산·거래대금·괴리율(기초자산 국내 ≤1%, 해외 ≤2%).</p>
   {% endif %}
@@ -192,8 +193,10 @@
 <section class="flow">
   <h2>5. 모루: 스크리닝 요약</h2>
   {% if anvil.get('status') == 'ok' %}
-  <img class="compact" src="{{ img.funnel }}" alt="스크리닝 깔때기">
+  <img class="compact funnel" src="{{ img.funnel }}" alt="스크리닝 깔때기">
   <p class="src">기준일 {{ asof_text }} · 출처: OpenDART 재무(공시 접수일 기준), KRX 시세·종목정보. 유니버스 필터와 관문은 사양서 §4.1·§4.3.</p>
+  <div class="keep cols2">
+  <div>
   <table>
     <tr><th>구분</th><th class="r">종목 수</th></tr>
     <tr><td>상장 종목</td><td class="r">{{ funnel.get('listed') | num(0) }}</td></tr>
@@ -203,9 +206,13 @@
     <tr><td>가격 매력 배지 (안전마진 ≥ {{ pdict.margin_badge }}) · 정성 검토 완료</td><td class="r">{{ funnel.get('price_badge') | num(0) }} · {{ funnel.get('qualitative_complete') | num(0) }}</td></tr>
   </table>
   <p class="src">기준일 {{ asof_text }} · 출처: 모루 스크리닝 결과.</p>
+  </div>
+  <div>
   <h3>업종 분포 (제안 포트폴리오)</h3>
-  <img class="compact" src="{{ img.sector }}" alt="업종 분포">
+  <img class="sector" src="{{ img.sector }}" alt="업종 분포">
   <p class="src">기준일 {{ asof_text }} · 출처: 포트폴리오 구성기. 업종은 KRX 종목정보(FDR 보강) 기준이며 결측 종목은 '업종 미상' 한 묶음으로 상한을 적용합니다.</p>
+  </div>
+  </div>
   {% else %}
   <p class="na">모루 스크리닝 데이터 결측 — 가격·재무 캐시가 없어 후보를 만들지 못했습니다 (—). {{ (anvil.get('missing') or []) | join(', ') }}</p>
   {% endif %}
