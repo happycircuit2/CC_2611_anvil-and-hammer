@@ -118,7 +118,9 @@ pip install -e ".[report,sources]"
 
 # 1) 과거 이력 수집 → data/cache/{prices,listings}/<기준일>.parquet, fundamentals·macro·corp_actions·disclosures 이력 병합
 python -m anvil_hammer backtest --prepare --start 2018-05-01 --end 2025-11-30
-#    (DART 일 한도 20,000회를 넘으면 중단된다 — 다음 날 같은 명령을 다시 실행하면 raw 캐시로 이어 받는다)
+#    (DART 일 한도 20,000회를 넘으면 그 해부터는 직전 캐시로 대체된다 — 다음 날 같은 명령을 다시 실행하면 이어 받는다.
+#     원천에서 실제로 받은 단계만 data/cache/backtest_prepare_done.json 에 기록되어 건너뛰고, 대체됐던 해는 다시 받는다.
+#     컨테이너가 바뀌어도 runbook §6.2 보관본(archive.sh pull)으로 캐시·기록을 복원하면 이어진다)
 
 # 2) 검증 실행 (네트워크 없음) → output/validation/
 python -m anvil_hammer backtest --start 2018-05-01 --end 2025-11-30

@@ -362,3 +362,44 @@ def test_missing_on_last_data_date_is_not_assumed_delisted(project):
     obs, _ = anvil_bt.run_cohort(b, BD.T1, BD.X1, cfg, BD.bt_config())
     row = obs.set_index("ticker").loc[tk]
     assert bool(row["delisted"]) and row["delist_adj"] == -0.30
+
+
+def test_prepare_history_resumes_only_really_fetched_steps(project, monkeypatch):
+    """며칠에 걸친 --prepare: 원천에서 받은 단계만 기록해 건너뛰고, DART 한도로 직전 캐시로 대체된 해는 다시 받는다."""
+    from anvil_hammer.data import fetch as fetch_mod
+    from anvil_hammer.data.registry import build_env
+
+    calls: list[tuple] = []
+    limited = {date(2018, 5, 31)}  # 이 해는 첫 실행에서 DART 한도 → 직전 캐시로 대체
+
+    def fake_dataset(env, ctx, ds, **params):
+        calls.append((ds, ctx.asof))
+        if ds in ("prices", "listings"):
+            df = pd.DataFrame({"ticker": ["110000"], "date": [ctx.asof]})
+            env.cache.put(ds, ctx.asof, df)
+            return {"status": "ok", "source": "krx_openapi", "used_fallback": False}, df
+        if ds == "fundamentals" and ctx.asof in limited:
+            return {"status": "ok", "source": "cache", "used_fallback": True}, None
+        return {"status": "ok", "source": "dart", "used_fallback": False}, None
+
+    def fake_macro(env, ctx):
+        calls.append(("macro", ctx.asof))
+        return {"status": "ok", "groups": {"ecos": {"source": "ecos"}}}, None
+
+    monkeypatch.setattr(fetch_mod, "run_dataset", fake_dataset)
+    monkeypatch.setattr(fetch_mod, "run_macro", fake_macro)
+    cfg = load_config(project)
+    bt = load_backtest_config(project)
+    env = build_env(cfg)
+    args = (cfg, bt, date(2022, 5, 1), date(2022, 6, 30))
+    first = prepare_history(*args, today=date(2026, 11, 30), env=env)
+    assert first["yearly"]["2018-05-31"]["fundamentals"] == "ok"
+
+    calls.clear()
+    limited.clear()  # 다음 날: 한도 풀림
+    second = prepare_history(*args, today=date(2026, 11, 30), env=env)
+    funds = [c[1] for c in calls if c[0] == "fundamentals"]
+    assert funds == [date(2018, 5, 31)]  # 대체됐던 해만 다시 받는다
+    assert not [c for c in calls if c[0] in ("prices", "listings", "corp_actions", "disclosures")]
+    assert second["yearly"]["2017-05-31"] == {"fundamentals": "done", "macro": "done"}
+    assert second["per_date"]["2022-05-31"]["prices"] == "done"

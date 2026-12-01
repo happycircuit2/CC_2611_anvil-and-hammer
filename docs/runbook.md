@@ -191,17 +191,34 @@ python -m anvil_hammer run --asof YYYY-MM-DD --flash
 | 시스템 패키지·파이썬 의존성 | `scripts/cloud_setup.sh`, `pyproject.toml` | 업데이트 뒤 `pytest` 통과, PDF 레이아웃 확인 |
 | 수수료율·위험 선호 | `config/settings.yaml` (`costs.commission`, `risk_preset`) | 증권사 수수료 변경 반영 |
 
-### 6.2 산출물 보관 (제안)
+### 6.2 산출물 보관 — 비공개 저장소 `anvil-hammer-archive` (2026-12-01 사용자 결정)
 
-- `output/YYYY-MM/` 의 `report.pdf`, `snapshot.json`, `tables/*.csv`, `charts/` 는 **PR 이 아니라 별도 보관**한다 (개인 보유·정성 판단이 섞일 수 있고,
-  `snapshot.json` 은 다음 호 diff 의 입력이므로 잃으면 안 된다).
-- 권장: 로컬 디스크 또는 개인 클라우드 폴더 `anvil-hammer-archive/YYYY-MM/` 에 `output/YYYY-MM` 전체를 복사. 클라우드 세션은 종료되면 사라지므로
-  **세션이 끝나기 전에** 내려받는다.
+- `output/YYYY-MM/` 의 `report.pdf`, `snapshot.json`, `tables/*.csv`, `charts/` 는 **공개 저장소 PR 이 아니라 비공개 보관 저장소**에 둔다
+  (개인 보유·정성 판단이 섞일 수 있고, `snapshot.json` 은 다음 호 diff 의 입력이므로 잃으면 안 된다).
+- 클라우드 컨테이너는 세션이 끝나면 사라진다. `data/cache`(매크로 Z 창·재무 정정 이력, 백테스트 진행 기록 `backtest_prepare_done.json`)도
+  함께 보관해야 다음 호·다음 날 이어 갈 수 있다. `data/raw`(원천 응답, 수백 MB)는 보관하지 않는다 — 같은 기준일 재수집이 필요하면 다시 받는다.
+- 보관 저장소는 이 저장소 폴더 옆(`../anvil-hammer-archive`, 또는 `ANVIL_ARCHIVE_DIR`)에 clone 하고 `scripts/archive.sh` 로 동기화한다:
 
-## 7. 월간 정기 실행 — 제안 (아직 만들지 않음)
+```bash
+bash scripts/archive.sh pull                       # 실행 전: 보관본 → data/cache·output (있는 파일은 덮어쓰지 않음)
+bash scripts/archive.sh push "2027-01호 (asof 2026-12-30)"   # 실행 후: data/cache·output → 보관본 커밋·푸시
+```
 
-> 이 절은 **제안**이다. 예약 작업·`/loop` 는 만들어 두지 않았다. 첫 실데이터 실행([`first_live_run.md`](first_live_run.md))을
-> 사용자가 확인한 뒤 생성 여부를 결정한다.
+| 보관 저장소 경로 | 작업 폴더 | 내용 |
+|---|---|---|
+| `cache/` | `data/cache/` | 데이터셋별 날짜 parquet, `backtest_prepare_done.json` |
+| `output/YYYY-MM/` | `output/YYYY-MM/` | 발간본 (PDF·snapshot·표·차트·정성 초안) |
+| `output/validation/` | `output/validation/` | 백테스트 산출물 (보고서 부록 B) |
+
+## 7. 월간 정기 실행
+
+> **설정됨 (2026-12-01, 사용자 결정)**: 클라우드 예약 작업 "Anvil & Hammer 월간 정기 실행" — `CRON_TZ=Asia/Seoul 42 8 2 * *`
+> (매월 2일 08:42, 정시 몰림을 피해 09:00 에서 18분 앞당김). 실행마다 새 세션을 만들고 푸시 알림을 보낸다. 보관은 §6.2 비공개 저장소.
+> 실행 절차는 아래 초안을 구체화한 것이다: 저장소·보관본 준비 → 환경변수 확인 → `archive.sh pull` → 이미 발간된 호면 건너뜀 →
+> `fetch`(2시간 제한에 끊기면 재실행으로 이어받기) → `run` → 점검(결정성·KRX_ID 미노출·문구) → `archive.sh push` → PDF·요약 알림.
+> 일시적 실패는 다음 날 1회만 재시도하고, 메인 저장소에는 커밋·PR 을 만들지 않는다. 일정·내용을 바꾸려면 claude.ai 의 예약 작업 화면에서 고친다.
+
+아래 표는 설정 전 제안 기록이다 (일정은 사용자 결정으로 매월 2일 1회가 됐다 — 2일이 주말·공휴일이어도 전월 자료는 이미 나와 있으므로 문제없다).
 
 | 항목 | 제안 |
 |---|---|

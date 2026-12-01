@@ -42,7 +42,7 @@ Contracts that later phases build on (change only with justification in the PR):
 - P6 (ADR-0007): `backtest/` is a separate CLI subcommand, not a pipeline stage. It reuses `anvil.stage.screen` and `regime.assess` on `history.slice_asof(bundle, t)` (every dataset cut to ≤ t; only `forward_returns` reads later prices). Outputs `output/validation/` (contract in `docs/backtest.md`); the report shows optional 부록 B only if `manifest.data_end ≤ asof`. §10 test map: `docs/validation_matrix.md`.
 
 - P5 (ADR-0006): 모루 근거·정성 초안(`anvil_evidence.csv`, `qualitative_drafts/`, DART `hyslrSttus` 최대주주), 보유 내역 점검(`paths.holdings`, `docs/holdings.md`), 가설 점검 플래시(`run --flash`, `report/flash.py`).
-- P7 (ADR-0008): 운영 문서 `docs/runbook.md`(월간 절차·장애·연간 점검·정기 실행 *제안*), `docs/first_live_run.md`. 정기 실행(예약 작업·`/loop`)은 **만들지 않았다** — 사용자가 첫 실데이터 실행 확인 후 결정. `report.builder.write_pdf` 는 PDF 용 HTML 의 차트를 data URI 로 인라인해 출력 폴더와 무관하게 같은 바이트를 낸다. `artifacts.portfolio.markets`(보유 종목 시장)는 다음 호 거래비용 추정의 대체 원천.
+- P7 (ADR-0008): 운영 문서 `docs/runbook.md`(월간 절차·장애·연간 점검·정기 실행), `docs/first_live_run.md`. 정기 실행은 첫 실데이터 실행 확인 후 사용자 결정으로 2026-12-01 예약 작업으로 설정 (runbook §7). `report.builder.write_pdf` 는 PDF 용 HTML 의 차트를 data URI 로 인라인해 출력 폴더와 무관하게 같은 바이트를 낸다. `artifacts.portfolio.markets`(보유 종목 시장)는 다음 호 거래비용 추정의 대체 원천.
 
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 
@@ -53,6 +53,7 @@ Dates: `asof` is the last trading day of the previous month; the issue month is 
 - API keys come only from env vars `DART_API_KEY`, `ECOS_API_KEY`, `FRED_API_KEY`, `KRX_API_KEY` via `config.get_api_key`. DART/ECOS/FRED put the key in the URL, so mask it in any logged URL, exception, or raw-file name. KRX Open API uses the `AUTH_KEY` header.
 - FreeSIS (margin debt, investor deposits) and the customs site were unreachable from the cloud container. The two FreeSIS indicators were dropped (user decision 2026-12-01, no manual inputs); exports come from ECOS. The `source: manual` CSV mechanism remains for future indicators. See `docs/data_sources.md`.
 - pykrx prints the KRX login ID to stdout on import/re-login; `data.common.quiet_stdout` wraps every pykrx import/call so credentials never reach logs.
+- Persistence: cloud containers are ephemeral and `data/`, `output/` are git-ignored in this public repo. Issues and `data/cache` (incl. `backtest_prepare_done.json`, the `--prepare` resume record) live in the private repo `happycircuit2/anvil-hammer-archive`, synced with `scripts/archive.sh pull|push` (runbook §6.2). The monthly run is a cloud scheduled task (2nd of each month 08:42 KST, runbook §7) — it never commits to this repo.
 - Instruments are never hard-coded by ticker; Hammer picks ETFs/ETNs from the KRX ETP master by `config/instruments.yaml` keywords and selection rules.
 - Tax values in `config/tax.yaml` are placeholders to be verified at publication time; the report never gives tax judgments.
 - Branching: integration branch is `main`; each phase works on `claude/p<N>-<slug>` and opens a draft PR into `main`. When a phase finishes, update its status in `docs/implementation_plan.md`.

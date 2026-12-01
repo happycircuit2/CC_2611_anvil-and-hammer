@@ -8,8 +8,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -166,6 +168,40 @@ def fundamentals_dates(bt: BacktestConfig, end: date, today: date) -> list[date]
     return out
 
 
+#: `--prepare` 이어받기 기록 (data/cache 아래 — 캐시와 함께 보관·복원된다)
+PREPARE_DONE = "backtest_prepare_done.json"
+
+
+def _real(info: dict[str, Any]) -> bool:
+    """원천에서 실제로 받았는가. DART 한도(020) 등으로 직전 캐시로 대체됐으면 False — 그 캐시는 이어받기 대상이 아니다."""
+    if info.get("status") == "unavailable":
+        return False
+    if "groups" in info:  # macro: 직전 캐시로 대체된 그룹이 하나라도 있으면 다시 받는다
+        return all(g.get("source") != "cache" for g in info["groups"].values())
+    return info.get("source") not in (None, "cache") and not info.get("used_fallback", False)
+
+
+class _Done:
+    """`--prepare` 가 끝낸 (데이터셋, 기준일) 기록. 컨테이너가 바뀌어도 캐시와 함께 복원되면 끝낸 단계를 건너뛴다."""
+
+    def __init__(self, cache_root: Path | None):
+        self.path = None if cache_root is None else Path(cache_root) / PREPARE_DONE
+        self.keys: set[str] = set()
+        if self.path is not None and self.path.exists():
+            self.keys = set(json.loads(self.path.read_text(encoding="utf-8")).get("done", []))
+
+    def has(self, ds: str, d: date) -> bool:
+        return f"{ds}:{d.isoformat()}" in self.keys
+
+    def mark(self, ds: str, d: date, info: dict[str, Any]) -> None:
+        if self.path is None or not _real(info):
+            return
+        self.keys.add(f"{ds}:{d.isoformat()}")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps({"done": sorted(self.keys)}, ensure_ascii=False, indent=1)
+        self.path.write_text(text + "\n", encoding="utf-8")
+
+
 def prepare_history(
     config: AppConfig, bt: BacktestConfig, start: date, end: date, today: date, env: Any = None
 ) -> dict[str, Any]:
@@ -176,6 +212,10 @@ def prepare_history(
        나온 **모든** 보통주(폐지 종목 포함) 대상 — 와 매크로(`index_lookback_days` 거래일). 둘 다 이력형이라 P1 이
        직전 캐시와 병합한다.
     3. 마지막 기준일: `corp_actions`·`disclosures` 를 전 기간(`months`)으로 한 번.
+
+    이어받기: 원천에서 실제로 받은 단계는 `data/cache/backtest_prepare_done.json` 에 기록하고 다음 실행에서 건너뛴다
+    (DART 일 한도로 며칠에 걸쳐 실행하거나, 캐시만 복원된 새 컨테이너에서 이어 갈 때). 직전 캐시로 대체된
+    단계는 기록하지 않는다.
     """
     from anvil_hammer.config import FetchConfig
     from anvil_hammer.data import fetch as fetch_mod
@@ -194,6 +234,7 @@ def prepare_history(
 
     env = env or build_env(config)
     base_fetch = env.fetch
+    done = _Done(env.cache.root if env.cache is not None else None)
     dates = [d for d in prepare_dates(bt, start, end) if d < today]
     summary: dict[str, Any] = {
         "dates": [d.isoformat() for d in dates],
@@ -205,8 +246,13 @@ def prepare_history(
         ctx = build_context(config, d, "monthly")
         row = {}
         for ds in ("prices", "listings"):
-            info, df = fetch_mod.run_dataset(env, ctx, ds)
-            row[ds] = info["status"]
+            if done.has(ds, d) and env.cache is not None and env.cache.get(ds, d) is not None:
+                row[ds] = "done"
+                df = env.cache.get(ds, d) if ds == "prices" else None
+            else:
+                info, df = fetch_mod.run_dataset(env, ctx, ds)
+                row[ds] = info["status"]
+                done.mark(ds, d, info)
             if ds == "prices" and df is not None:
                 tickers |= set(df["ticker"].astype(str))
         summary["per_date"][d.isoformat()] = row
@@ -223,12 +269,20 @@ def prepare_history(
         env.fetch = yearly.settings.fetch
         for d in fundamentals_dates(bt, end, today):
             ctx = build_context(yearly, d, "monthly")
-            f_info, _ = fetch_mod.run_dataset(env, ctx, "fundamentals", tickers=universe)
-            m_info, _ = fetch_mod.run_macro(env, ctx)
-            summary["yearly"][d.isoformat()] = {
-                "fundamentals": f_info["status"],
-                "macro": m_info["status"],
-            }
+            row = {}
+            if done.has("fundamentals", d):
+                row["fundamentals"] = "done"
+            else:
+                f_info, _ = fetch_mod.run_dataset(env, ctx, "fundamentals", tickers=universe)
+                row["fundamentals"] = f_info["status"]
+                done.mark("fundamentals", d, f_info)
+            if done.has("macro", d):
+                row["macro"] = "done"
+            else:
+                m_info, _ = fetch_mod.run_macro(env, ctx)
+                row["macro"] = m_info["status"]
+                done.mark("macro", d, m_info)
+            summary["yearly"][d.isoformat()] = row
         last = dates[-1]
         # M3 소각·자동 근거 창(n년)이 첫 기준일에도 차도록 start − n년부터
         first = pd.Timestamp(start) - pd.DateOffset(years=config.settings.anvil.n_years)
@@ -236,8 +290,12 @@ def prepare_history(
         ctx = build_context(yearly, last, "monthly")
         summary["final"] = {}
         for ds in ("corp_actions", "disclosures"):
+            if done.has(ds, last):
+                summary["final"][ds] = "done"
+                continue
             info, _ = fetch_mod.run_dataset(env, ctx, ds, months=months)
             summary["final"][ds] = info["status"]
+            done.mark(ds, last, info)
         info, _ = fetch_mod.run_macro(env, ctx)  # 마지막 청산일까지 (국면 이후 수익률)
         summary["final"]["macro"] = info["status"]
     finally:
