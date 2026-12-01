@@ -140,6 +140,8 @@ def anvil_quantile_chart(summary: pd.DataFrame, n_q: int) -> bytes:
         )
         ax.legend(frameon=False, fontsize=7, loc="lower right", bbox_to_anchor=(1.0, 1.0))
     ax.axhline(0, color=charts.GRID, lw=0.8)
+    # 막대 끝 두 줄 주석(수익률·n)이 축 안에 들도록 — 음수 막대의 주석이 x축 눈금 글자와 겹쳤다
+    ax.margins(y=0.3)
     ax.set_xticks(
         x,
         [
@@ -178,7 +180,7 @@ def anvil_spread_chart(by_period: pd.DataFrame, n_q: int) -> bytes:
         rotation=45,
         ha="right",
     )
-    ax.set_ylabel(f"Q1−Q{n_q} (%p)")
+    ax.set_ylabel(f"Q1-Q{n_q} (%p)")
     fig.tight_layout()
     return charts._png(fig)
 
