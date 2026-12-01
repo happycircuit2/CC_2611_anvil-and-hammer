@@ -132,7 +132,7 @@ def regime_chart(
 
 MACRO_PANELS = [
     ("usdkrw", "원/달러", "원"),
-    ("us_kr_rate_gap", "한미 금리차 (미−한)", "%p"),
+    ("us_kr_rate_gap", "한미 금리차 (미-한)", "%p"),  # U+2212 는 차트 글꼴에 없을 수 있음
     ("exports_yoy", "수출 YoY", "%"),
     ("margin_debt_to_mktcap", "신용융자잔고/시총", "%"),
     ("kospi_pbr", "KOSPI PBR", "배"),

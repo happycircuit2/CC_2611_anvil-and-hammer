@@ -53,6 +53,7 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 tr.group { break-after: avoid; page-break-after: avoid; }
 tr.group td { background: var(--soft); font-weight: 600; color: var(--anvil); padding-left: 1.6mm; }
 table.policy tr:not(.group) td:first-child { padding-left: 4mm; }
+table.dash tr:not(.group) td:first-child { white-space: nowrap; }  /* 큰 숫자 열에 밀려 지표명이 글자 단위로 줄바꿈되지 않게 */
 .ev { margin: 1mm 0 0; line-height: 1.45; }
 .ev a { color: var(--anvil); text-decoration: underline; }
 .tag { white-space: nowrap; display: inline-block; padding: 0 1.6mm; border-radius: 1mm; font-size: 6.6pt; border: 0.4pt solid var(--line); background: white; color: var(--muted); }

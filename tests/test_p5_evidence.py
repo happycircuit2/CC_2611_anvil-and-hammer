@@ -59,6 +59,16 @@ def test_summarize_holders_picks_largest_and_total():
     assert dart_evidence.summarize_holders([]) is None
 
 
+def test_holder_name_cell_wrap_is_cleaned():
+    """실제 hyslrSttus 응답은 표 셀 폭 때문에 이름에 줄바꿈이 섞인다 (2026-11-30 첫 실행에서 확인)."""
+    assert dart_evidence._clean_name("㈜영원무역\n홀딩스") == "㈜영원무역홀딩스"
+    assert (
+        dart_evidence._clean_name("Aphrodite Acquisition\nHoldings")
+        == "Aphrodite Acquisition Holdings"
+    )
+    assert dart_evidence._clean_name("  정철 ") == "정철"
+
+
 def test_latest_business_year():
     assert dart_evidence.latest_business_year(date(2026, 11, 30)) == 2025
     assert dart_evidence.latest_business_year(date(2026, 3, 31)) == 2024  # 사업보고서 제출 전
