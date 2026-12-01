@@ -458,7 +458,13 @@ def fundamentals_frame(rows: Iterable[dict[str, Any]]) -> pd.DataFrame:
         "flow_basis",
     ):
         df[c] = df[c].astype("object")
-    return sort_frame(df, ["ticker", "fiscal_year", "fiscal_q", "rcept_dt"])
+    # 같은 날 두 보고서가 같은 기간을 담으면(예: 2023·2025 사업보고서를 같은 날 접수 → 2023년이
+    # 2023 보고서의 당기이자 2025 보고서의 전전기) 기본키가 겹친다. 그 기간 자체 보고서(own)를
+    # 우선하고, 그다음 늦은 접수번호를 남긴다 (결정적).
+    df["_own"] = (df["basis"] == "own").astype("int64")
+    df = sort_frame(df, [*FUNDAMENTALS.primary_key, "_own", "rcept_no"])
+    df = df.drop_duplicates(list(FUNDAMENTALS.primary_key), keep="last").drop(columns="_own")
+    return df.reset_index(drop=True)
 
 
 def _failure_guard(source: str, failed: list[str], total: int) -> None:

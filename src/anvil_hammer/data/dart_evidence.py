@@ -13,6 +13,7 @@ trmend_posesn_stock_qota_rt(기말 지분율 %), stlm_dt(결산기준일), rcept
 from __future__ import annotations
 
 import math
+import re
 from datetime import date
 from typing import Any
 
@@ -40,6 +41,20 @@ HOLDERS = Schema(
 COMMON_KINDS = ("보통주", "의결권 있는 주식", "의결권있는주식")
 
 
+_WRAP = re.compile(r"\s*\n\s*")
+
+
+def _clean_name(raw: Any) -> str:
+    """DART 표 셀의 줄바꿈 정리: 한글·괄호 사이 줄바꿈은 붙이고(셀 폭 때문에 끊긴 것), 그 밖은 공백 하나."""
+
+    def join(m: re.Match[str]) -> str:
+        a, b = m.string[m.start() - 1 : m.start()], m.string[m.end() : m.end() + 1]
+        return "" if (a and not a.isascii()) or (b and not b.isascii()) else " "
+
+    text = _WRAP.sub(join, str(raw).strip())
+    return " ".join(text.split())
+
+
 def latest_business_year(asof: date) -> int:
     """asof 시점에 공시됐을 가능성이 높은 최신 사업연도 (사업보고서 기한 3월 말 → 4월부터 직전 연도)."""
     return asof.year - 1 if asof.month >= 4 else asof.year - 2
@@ -62,7 +77,7 @@ def summarize_holders(items: list[dict[str, Any]]) -> dict[str, Any] | None:
     total = next((it for it in pool if str(it.get("nm", "")).strip() == "계"), None)
     return {
         "rcept_no": str(items[0].get("rcept_no") or ""),
-        "largest_name": str(largest.get("nm")).strip() if largest else None,
+        "largest_name": _clean_name(largest.get("nm")) if largest else None,
         "largest_ratio": _ratio(largest) if largest else math.nan,
         "total_ratio": _ratio(total) if total else math.nan,
     }

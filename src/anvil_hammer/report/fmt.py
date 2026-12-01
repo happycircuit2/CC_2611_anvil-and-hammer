@@ -43,6 +43,14 @@ def num(v: Any, digits: int = 1, signed: bool = False) -> str:
     return f"{float(v):+,.{digits}f}" if signed else f"{float(v):,.{digits}f}"
 
 
+def numc(v: Any, digits: int = 1, signed: bool = False) -> str:
+    """`num` 과 같되 절댓값 1조 이상은 '조' 단위로 줄인다 (예: 외국인 순매수 원 단위 누적 → 표 폭 넘침 방지)."""
+    if is_na(v) or abs(float(v)) < 1e12:
+        return num(v, digits, signed)
+    x = float(v) / 1e12
+    return f"{x:+,.2f}조" if signed else f"{x:,.2f}조"
+
+
 def won(v: Any) -> str:
     return NA if is_na(v) else f"{float(v):,.0f}원"
 
@@ -51,4 +59,4 @@ def text(v: Any) -> str:
     return NA if is_na(v) or str(v).strip() == "" else str(v)
 
 
-FILTERS = {"pct": pct, "pctp": pctp, "eok": eok, "num": num, "won": won, "text": text}
+FILTERS = {"pct": pct, "pctp": pctp, "eok": eok, "num": num, "numc": numc, "won": won, "text": text}

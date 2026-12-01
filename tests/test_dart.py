@@ -13,6 +13,7 @@ from anvil_hammer.data import dart
 from anvil_hammer.data.base import FallbackChain
 from anvil_hammer.data.pit import point_in_time
 from anvil_hammer.data.registry import CachedSnapshot
+from anvil_hammer.data.schemas import FUNDAMENTALS, validate
 from anvil_hammer.errors import DataSourceError, MissingCredentialError
 from fakes import FakeSession, all_raw_names, corp_zip, fixture_json, make_env, ok
 
@@ -187,6 +188,25 @@ def test_amendment_history_and_point_in_time(tmp_path, keyed):
     assert fy25(date(2026, 10, 31))["revenue"] == 333605938000000  # 정정 전
     assert fy25(date(2026, 11, 30))["revenue"] == 330000000000000  # 정정 후
     assert point_in_time(merged, date(2026, 3, 9)).empty  # 접수 전에는 아무것도 모름
+
+
+def test_same_day_reports_covering_same_period_keep_own():
+    """같은 날 2023·2025 사업보고서가 접수되면 2023년이 두 번 나온다 → 2023 보고서(own) 1행만 남긴다."""
+    newer = annual("20261001000609")["list"]
+    older = annual("20261001000604")["list"]
+    for it in older:
+        if it["account_id"] == "ifrs-full_Revenue":
+            it["thstrm_amount"] = "111"
+    rows = dart.normalize_statement(
+        newer, "000010", "c", 2025, "11011", "CFS"
+    ) + dart.normalize_statement(older, "000010", "c", 2023, "11011", "CFS")
+    df = dart.fundamentals_frame(rows)
+    validate(df, FUNDAMENTALS)  # 기본키 중복 없음
+    fy23 = df[df["fiscal_year"] == 2023]
+    assert len(fy23) == 1
+    assert fy23.iloc[0]["basis"] == "own" and fy23.iloc[0]["rcept_no"] == "20261001000604"
+    assert fy23.iloc[0]["revenue"] == 111
+    assert df.equals(dart.fundamentals_frame(list(reversed(rows))))  # 입력 순서와 무관
 
 
 def test_classify():
