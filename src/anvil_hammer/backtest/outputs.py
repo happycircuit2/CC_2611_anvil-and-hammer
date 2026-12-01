@@ -178,7 +178,7 @@ def anvil_spread_chart(by_period: pd.DataFrame, n_q: int) -> bytes:
         rotation=45,
         ha="right",
     )
-    ax.set_ylabel(f"Q1−Q{n_q} (%p)")
+    ax.set_ylabel(f"Q1-Q{n_q} (%p)")
     fig.tight_layout()
     return charts._png(fig)
 

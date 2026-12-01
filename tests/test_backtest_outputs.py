@@ -403,3 +403,26 @@ def test_prepare_history_resumes_only_really_fetched_steps(project, monkeypatch)
     assert not [c for c in calls if c[0] in ("prices", "listings", "corp_actions", "disclosures")]
     assert second["yearly"]["2017-05-31"] == {"fundamentals": "done", "macro": "done"}
     assert second["per_date"]["2022-05-31"]["prices"] == "done"
+
+
+def test_chart_labels_avoid_unicode_minus():
+    """차트 글꼴(WenQuanYi 등)에 U+2212 가 없어 축 제목이 네모(두부)로 찍혔다 — 차트 문자열은 ASCII '-'."""
+    import ast
+
+    import anvil_hammer.backtest.outputs as bo
+    import anvil_hammer.report.charts as rc
+
+    for mod in (bo, rc):
+        tree = ast.parse(Path(mod.__file__).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr
+                in {"set_ylabel", "set_xlabel", "set_title", "text", "suptitle", "annotate"}
+            ):
+                src = (
+                    ast.get_source_segment(Path(mod.__file__).read_text(encoding="utf-8"), node)
+                    or ""
+                )
+                assert "−" not in src, f"{mod.__name__}:{node.lineno} 차트 문자열에 U+2212"
