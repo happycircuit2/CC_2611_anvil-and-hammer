@@ -37,7 +37,7 @@ flowchart LR
 | # | 시점 | 작업 | 명령·파일 |
 |---|---|---|---|
 | 1 | 기준일 다음 영업일 | 기준일 확인, 환경변수 6개 존재 확인 (값은 출력하지 않는다) | [`first_live_run.md` §1.2](first_live_run.md#12-환경변수-6개--존재만-확인-값-출력-금지) 의 확인 스크립트(first_live_run.md#1-사전-점검) |
-| 2 | 발간 3~5일 전 | 수동 CSV 갱신 (신용융자잔고·투자자예탁금) | `data/manual/README.md` |
+| 2 | — | (수동 CSV 입력 없음 — 신용융자잔고·투자자예탁금은 2026-12-01 제외) | — |
 | 3 | 발간 3~5일 전 | **정성 체크리스트** 갱신 (§2) | `qualitative/{ticker}.yaml` |
 | 4 | 발간 3~5일 전 | **가설 카드** 작성·점검 (§3) | `theses/*.yaml` |
 | 5 | 발간 2~3일 전 | 데이터 수집 | `python -m anvil_hammer fetch --asof YYYY-MM-DD` |
@@ -120,7 +120,7 @@ python -m anvil_hammer run --asof YYYY-MM-DD --flash
 | OpenDART (`DART_API_KEY`) | `DartFatal`: 상태 `010/011/012/901`(키·권한) 또는 `020`(한도 초과) | 메모의 상태 코드. 재무·공시 행 수 급감 | 키 확인(§5.3 한도). 한도면 **다음 날** 같은 명령 재실행 — raw 캐시로 이어 받음. 그 사이 직전 캐시(`data/cache/fundamentals/`)가 쓰임 |
 | ECOS (`ECOS_API_KEY`) | `INFO-100` 인증키 오류(원천 전체 실패), `INFO-200` 자료 없음(그 지표만 결측) | 매크로 결측 지표 목록 | 키 재발급. 일부 지표는 `hammer_rules.yaml` 의 `series:` 로 통계표 코드 덮어쓰기 |
 | FRED (`FRED_API_KEY`) | 키 없음/오류 | 매크로 provenance 에 `fred` 대신 `fred_csv` | 키 없으면 공개 CSV 로 대체(현재 값, **빈티지 아님** → 재현성 약함) |
-| FreeSIS (신용융자잔고·투자자예탁금) | 접속 불가 | 해당 2개 지표 결측 | `data/manual/*.csv` 직접 배치 (`data/manual/README.md`) |
+| FreeSIS (신용융자잔고·투자자예탁금) | 접속 불가 | — (2026-12-01 지표에서 제외) | 다시 쓰려면 지표를 `source: manual` 로 추가하고 `data/manual/*.csv` 배치 |
 | 관세청(unipass) | 접속 불가 | — | 수출은 ECOS 로 대체 (이미 기본) |
 | FDR 캐시 (GitHub raw) | 404 (약 1년치 일자별 파일만 있음) | `fetch` 메모 "업종 … 결측" | 업종 결측은 P2 가 재무제표 구조·회사명 규칙으로 금융업 판정 |
 | 네트워크 전체 | 타임아웃 반복 | `HttpClient` 재시도 로그(지수 백오프 1·2·4초) | 잠시 후 재실행. 같은 `asof` 는 받은 raw 부터 이어짐 |

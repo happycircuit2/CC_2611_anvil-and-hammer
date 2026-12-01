@@ -10,7 +10,7 @@
 | pykrx | KRX 대체, 투자자별 매매·지수 PER/PBR | (`KRX_ID`/`KRX_PW`, pykrx 가 직접 읽음) | — | `pip install -e .[sources]` |
 | FinanceDataReader | KOSPI 지수 이력 대체 | — | — | `pip install -e .[sources]` |
 | 네이버 금융 ETF 목록 | ETF 마스터 대체 (현재 시점 스냅샷) | — | — | 키 불필요 |
-| 수동 CSV (`data/manual/`) | 신용융자잔고, 투자자예탁금 (FreeSIS) | — | — | 사용자가 내려받아 배치 (`data/manual/README.md`) |
+| 수동 CSV (`data/manual/`) | (현재 없음) — 신용융자잔고·투자자예탁금(FreeSIS)은 2026-12-01 사용자 결정으로 제외 | — | — | 필요하면 지표를 `source: manual` 로 추가하고 CSV 배치 (`data/manual/README.md`) |
 
 ## 등록 방법
 
@@ -131,7 +131,7 @@ Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지
 | `krx_etf` | `leveraged_etf_value_share` | KRX Open API ETF 일별 (레버리지·인버스 거래대금 ÷ 전체 ETF 거래대금 %) | — |
 | `krx_flows` | `foreign_net_buy_20d`, `retail_net_buy_concentration` | pykrx (KOSPI, 20일 누적; 개인 순매수 ÷ KOSPI 거래대금 %) | — |
 | `krx_valuation` | `kospi_per`, `kospi_pbr` | pykrx `get_index_fundamental('1001')` | — |
-| `manual` | `margin_debt_to_mktcap`, `investor_deposits` | `data/manual/*.csv` | — |
+| `manual` | (현재 없음 — 2026-12-01 제외) | `data/manual/*.csv` | — |
 
 날짜 규칙: 월·분기 자료는 기간 말일(ECOS `202610`, FRED `2026-10-01` → `2026-10-31`). 발표 시차는 아직 반영하지 않는다(P3 검토).
 

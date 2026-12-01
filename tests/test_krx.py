@@ -423,3 +423,38 @@ def test_pykrx_login_failure_at_import_is_source_error(tmp_path):
     with pytest.raises(DataSourceError, match="불러오기 실패 \\(ValueError\\)") as ei:
         krx.PykrxPrices(env).fetch(ASOF)
     assert "Expecting" not in str(ei.value)
+
+
+def test_pykrx_login_prints_are_hidden(tmp_path, capsys, caplog):
+    """pykrx 는 import·재로그인 때 로그인 ID 를 print 한다 — 표준출력·로그 어디에도 남지 않아야 한다."""
+    days = pd.bdate_range("2026-09-01", "2026-11-27")
+    fund = pd.DataFrame({"PER": 15.0, "PBR": 1.1}, index=days)
+
+    def get_index_fundamental(*a, **k):
+        print("KRX 세션 만료, 재로그인 시도...")
+        print("  로그인 ID: secret-user-id")
+        return fund
+
+    def imp(name):
+        print("KRX 로그인 시도...")
+        print("  로그인 ID: secret-user-id")
+        return SimpleNamespace(get_index_fundamental=get_index_fundamental)
+
+    env = make_env(tmp_path, FakeSession(), importer=imp)
+    with caplog.at_level("DEBUG"):
+        krx.PykrxValuationMacro(env).fetch(ASOF, series=list(krx.KRX_VALUATION_SERIES))
+    assert "secret-user-id" not in capsys.readouterr().out
+    assert "secret-user-id" not in caplog.text
+
+
+def test_pykrx_login_failure_print_becomes_warning_without_content(tmp_path, capsys, caplog):
+    def imp(name):
+        print("  로그인 ID: secret-user-id")
+        print("KRX 로그인 실패: 자격 증명을 확인하세요.")
+        return SimpleNamespace(get_market_cap=lambda *a, **k: pd.DataFrame())
+
+    env = make_env(tmp_path, FakeSession(), importer=imp)
+    with caplog.at_level("WARNING"), pytest.raises(DataSourceError):
+        krx.PykrxPrices(env).fetch(ASOF)
+    assert "secret-user-id" not in capsys.readouterr().out
+    assert "실패 신호" in caplog.text and "secret-user-id" not in caplog.text

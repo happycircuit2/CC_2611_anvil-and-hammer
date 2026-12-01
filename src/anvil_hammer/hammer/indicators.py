@@ -65,8 +65,6 @@ LABELS: dict[str, str] = {
     "wti": "WTI",
     "household_credit_yoy": "가계신용 YoY",
     "m2_yoy": "M2 YoY",
-    "margin_debt_to_mktcap": "신용융자잔고/시가총액",
-    "investor_deposits": "투자자예탁금",
     "kospi_pbr": "KOSPI PBR",
     "kospi_per": "KOSPI PER",
     "kospi_200dma_gap": "KOSPI 200일선 괴리",

@@ -90,11 +90,8 @@ def test_fetch_all_datasets(project, keyed):
         "us_cpi_yoy",
         "vkospi",
         "leveraged_etf_value_share",
-        "margin_debt_to_mktcap",
     } <= set(macro["series_present"])
-    assert {"foreign_net_buy_20d", "kospi_pbr", "fx_reserves", "investor_deposits"} <= set(
-        macro["series_missing"]
-    )
+    assert {"foreign_net_buy_20d", "kospi_pbr", "fx_reserves"} <= set(macro["series_missing"])
     assert macro["groups"]["krx_flows"]["status"] == "unavailable"
     for name in SCHEMAS:
         df = env.cache.get(name, ASOF)
@@ -145,7 +142,7 @@ def test_without_keys_everything_degrades_gracefully(project):
     assert "MissingCredentialError" in reasons and "fdr_cache" in [
         a["source"] for a in ds["prices"]["provenance"]
     ]
-    assert ds["macro"]["groups"]["manual"]["status"] == "partial"  # 수동 CSV 는 키 없이도 읽힘
+    assert "manual" not in ds["macro"]["groups"]  # 수동 입력 지표 없음 (2026-12-01 제외)
 
 
 def test_history_merge_keeps_amendments(project, keyed):
@@ -216,7 +213,6 @@ def test_macro_groups_cover_config(project):
         "krx_flows",
         "krx_index",
         "krx_valuation",
-        "manual",
     }
     assert groups["fred"].defs["wti"] == "DCOILWTICO"
     assert "kospi" in groups["krx_index"].series  # 보조 시리즈
@@ -252,3 +248,10 @@ def test_universe_from_prices_respects_settings():
         config = load_config(fetch_mod.__file__.rsplit("/src/", 1)[0])
 
     assert fetch_mod._universe({"prices": px}, Ctx) == ["000010", "000020"]
+
+
+def test_no_indicator_needs_manual_input(project):
+    """사용자 결정(2026-12-01): 수동 CSV 입력이 필요한 지표는 쓰지 않는다."""
+    rules = load_config(project).hammer_rules
+    manual = [d.id for block in rules.indicators.values() for d in block if d.source == "manual"]
+    assert manual == []

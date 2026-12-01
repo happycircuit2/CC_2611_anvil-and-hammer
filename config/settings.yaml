@@ -55,7 +55,7 @@ paths:
   cache: "data/cache"
   theses: "theses"
   qualitative: "qualitative"
-  manual: "data/manual"           # 수동 CSV (신용융자잔고·투자자예탁금 등, data/manual/README.md)
+  manual: "data/manual"           # 수동 CSV (현재 지표 없음, 백테스트 delistings.csv — data/manual/README.md)
   holdings: null                  # 예: "holdings.csv" (선택)
 
 fetch:                            # 데이터 수집 범위 (P1, docs/data_sources.md)

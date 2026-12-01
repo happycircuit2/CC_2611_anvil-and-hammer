@@ -100,14 +100,14 @@
     {% endfor %}
     {% endfor %}
   </table>
-  <p class="src">기준일 {{ asof_text }} · 출처: 한국은행 ECOS, FRED, KRX(pykrx·Open API), 수동 CSV(신용융자잔고·투자자예탁금). 결측 지표: {{ (dash_summary.get('missing') or []) | join(', ') or '없음' }}.</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: 한국은행 ECOS, FRED, KRX(pykrx·Open API). 결측 지표: {{ (dash_summary.get('missing') or []) | join(', ') or '없음' }}.</p>
   {% else %}
   <p class="na">매크로 대시보드 데이터 결측 (—).</p>
   {% endif %}
 
   <h3>핵심 지표 추이 (최근 5년)</h3>
   <img src="{{ img.macro }}" alt="핵심 지표 추이">
-  <p class="src">기준일 {{ asof_text }} · 출처: ECOS(원/달러·수출), FRED·ECOS(한미 금리차), 수동 CSV(신용융자잔고), KRX(PBR·VKOSPI). 이력이 짧은 지표는 수집 기간만 표시됩니다.</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: ECOS(원/달러·수출), FRED·ECOS(한미 금리차), ECOS(가계신용), KRX(PBR·VKOSPI). 이력이 짧은 지표는 수집 기간만 표시됩니다.</p>
 
   <h3>국면 구성요소</h3>
   <img src="{{ img.regime }}" alt="국면 구성요소">

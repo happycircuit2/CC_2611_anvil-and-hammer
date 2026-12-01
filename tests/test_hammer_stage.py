@@ -101,8 +101,6 @@ def test_stage_writes_tables_summary_and_snapshot(hproject):
     assert list(dash["id"]) == ctx.config.hammer_rules.indicator_ids()
     assert set(dash.loc[dash["status"] == "missing", "id"]) == {
         "foreign_net_buy_20d",
-        "margin_debt_to_mktcap",
-        "investor_deposits",
         "kospi_pbr",
         "kospi_per",
         "retail_net_buy_concentration",
