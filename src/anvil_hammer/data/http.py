@@ -200,7 +200,12 @@ class HttpClient:
                     headers=dict(headers) if headers else None,
                     timeout=(s.timeout, s.timeout),
                 )
-            except (requests.Timeout, requests.ConnectionError) as exc:
+            except (
+                requests.Timeout,
+                requests.ConnectionError,
+                # 본문을 받다 연결이 끊긴 경우 — 일시 장애라 재시도한다 (2026-12 백테스트 수집에서 발생)
+                requests.exceptions.ChunkedEncodingError,
+            ) as exc:
                 # 메시지에는 URL(키)·프록시 주소 등 실행마다 달라지는 값이 섞이므로 예외 종류만 남긴다
                 last_reason = type(exc).__name__
                 log.debug("%s: %s 연결 실패: %s", self.source, what, self.redact(str(exc)))

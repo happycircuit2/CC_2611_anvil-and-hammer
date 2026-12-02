@@ -42,6 +42,14 @@ def test_retries_with_exponential_backoff_then_succeeds():
     assert len(s.calls) == 4
 
 
+def test_retries_on_truncated_body():
+    seq = iter([requests.exceptions.ChunkedEncodingError("Connection broken"), ok({"a": 1})])
+    s = FakeSession([("", lambda u, p, h: next(seq))])
+    c, sleeps = client(s)
+    assert c.get("https://x/api").json() == {"a": 1}
+    assert sleeps == [1.0] and len(s.calls) == 2
+
+
 def test_gives_up_after_max_retries():
     s = FakeSession([("", FakeResponse(500))])
     c, sleeps = client(s)
