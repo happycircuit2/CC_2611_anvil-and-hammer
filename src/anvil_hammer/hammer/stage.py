@@ -30,6 +30,7 @@ import yaml
 from anvil_hammer.config import AppConfig, load_theses
 from anvil_hammer.errors import ConfigError, DataUnavailable
 from anvil_hammer.hammer import instruments as inst
+from anvil_hammer.hammer import llm_theses as llm
 from anvil_hammer.hammer import policy, regime
 from anvil_hammer.hammer.indicators import AUX_SERIES, MacroPanel, dashboard, dashboard_frame
 from anvil_hammer.hammer.reflexivity import theme_stages
@@ -186,6 +187,32 @@ def run_hammer(
         for c in cards
     ]
 
+    # 6b. LLM 가설 (ADR-0010) — 사용자 카드 평가 뒤, 같은 규칙으로 평가·사이징한다
+    draft_themes = {
+        k
+        for k in theme_keys
+        if (sig := hr.stages.themes.get(k)) is None or sig.price != k or sig.price_sign == 1
+    }
+    llm_res = _run_llm(
+        ctx, panel, rows, reg, stages, pol, cands, cards, evals, theme_keys, draft_themes, notes
+    )
+    if llm_res is not None:
+        for lc in llm_res.cards:
+            c = lc.card
+            picks[c.id] = inst.for_thesis(cands, list(c.instrument_candidates), c.direction)
+            evals.append(
+                evaluate_card(
+                    c,
+                    panel,
+                    hr.stages,
+                    ctx.asof,
+                    lev_weeks,
+                    theme_keys=theme_keys,
+                    leveraged_only=bool(picks[c.id]) and all(p.leverage != 1 for p in picks[c.id]),
+                )
+            )
+    llm_cards = [] if llm_res is None else [lc.card for lc in llm_res.cards]
+
     # 7. 사이징 (§5.6) — 비대칭 분모는 settings.hammer.min_asymmetry_R (§9)
     divisor = st.hammer.min_asymmetry_R
     if divisor != hr.sizing.asym_divisor:
@@ -216,14 +243,11 @@ def run_hammer(
     sizing = {s.id: s for s in sizing_rows}
 
     # 8. 초안 (§5.5 선택, §6.1 헤지)
-    draft_themes = {
-        k
-        for k in theme_keys
-        if (sig := hr.stages.themes.get(k)) is None or sig.price != k or sig.price_sign == 1
-    }
-    drafts = drafts_for(rows, cards, ctx.asof, draft_themes)
+    open_cards = cards + [c for c in llm_cards if c.status == "active"]
+    drafts = drafts_for(rows, open_cards, ctx.asof, draft_themes)
     hedged = any(
-        c.status != "closed" and c.theme == "kospi_beta" and c.direction == "short" for c in cards
+        c.status != "closed" and c.theme == "kospi_beta" and c.direction == "short"
+        for c in open_cards
     )
     if reg.label == regime.RISK_OFF:
         hedge = None if hedged else hedge_draft(panel, ctx.asof, lev_weeks, theme_keys)
@@ -237,7 +261,8 @@ def run_hammer(
     # 9. 저장
     out = ctx.output_dir
     write_csv(dash, out / TABLES["macro_dashboard"])
-    status = _status_frame(evals, sizing, picks)
+    llm_ids = {c.id for c in llm_cards}
+    status = _status_frame(evals, sizing, picks, llm_ids)
     write_csv(status, out / TABLES["hammer_status"])
     write_csv(cands, out / TABLES["instrument_candidates"])
     write_csv(_stages_frame(stages), out / TABLES["theme_stages"])
@@ -251,13 +276,120 @@ def run_hammer(
         ctx, reg, stages, evals, sizing, sizing_summary, picks, rows, pol, cands, drafts, review
     )
     summary["draft_files"] = [f"{DRAFTS_DIR}/{n}" for n in draft_files]
+    _llm_summary(summary, llm_res, ctx)
     summary["notes"] = notes
     ctx.artifacts["hammer"] = jsonable(summary)
     return ctx.artifacts["hammer"]
 
 
+# --------------------------------------------------------------------------- LLM 가설 (ADR-0010)
+def _run_llm(
+    ctx, panel, rows, reg, stages, pol, cands, cards, evals, theme_keys, draft_themes, notes
+) -> llm.HammerLlmResult | None:
+    """LLM 가설 장부를 이어 쓰고 이번 호 판정을 받는다. 비활성이면 None (사용자 카드만).
+
+    플래시(`--flash`)는 새로 부르지 않고 그날까지의 장부를 기계적 규칙으로만 평가한다 (장부도 쓰지 않음).
+    """
+    cfg = ctx.config
+    lcfg = cfg.settings.hammer_llm
+    if not lcfg.enabled:
+        return None
+    hr = cfg.hammer_rules
+    cache_root = cfg.path(cfg.settings.paths.cache)
+    flash = ctx.cadence == "flash"
+    lev_weeks = cfg.settings.hammer.leveraged_max_holding_weeks
+    prior = llm.load_prior(cache_root, ctx.asof, inclusive=flash)
+    prior_evals = {}
+    for lc in prior:
+        c = lc.card
+        picks = inst.for_thesis(cands, list(c.instrument_candidates), c.direction)
+        prior_evals[c.id] = evaluate_card(
+            c,
+            panel,
+            hr.stages,
+            ctx.asof,
+            lev_weeks,
+            theme_keys=theme_keys,
+            leveraged_only=bool(picks) and all(p.leverage != 1 for p in picks),
+        )
+    env = llm.Env(ctx.asof, panel, hr.stages, theme_keys, lev_weeks, list(cards))
+    if flash:
+        res = llm.HammerLlmResult()
+        res.cards, res.rejected = llm.apply(prior, prior_evals, None, None, env, 0)
+        res.info = {"status": "flash", "active": sorted(c.card.id for c in res.cards if c.active)}
+        return res
+    summary = inst.theme_summary(cands, sorted(theme_keys))
+    themes = {}
+    for t in sorted(theme_keys):
+        sig = hr.stages.themes.get(t)
+        td = cfg.instruments.themes[t]
+        themes[t] = {
+            **summary.get(t, {}),
+            "price": None if sig is None else sig.price,
+            "price_sign": 1 if sig is None else sig.price_sign,
+            "keywords": list(td.underlying_keywords),
+        }
+    regime_view = {
+        "label": reg.label,
+        "score": reg.score,
+        "coverage": reg.coverage,
+        "components": {c.name: c.score for c in reg.components},
+    }
+    inputs = llm.Inputs(
+        asof=ctx.asof,
+        rows=rows,
+        regime=jsonable(regime_view),
+        stages={t: jsonable(e.to_dict()) for t, e in sorted(stages.items())},
+        policy=pol,
+        themes=themes,
+        user_cards=list(cards),
+        llm_cards=prior,
+        llm_evals=prior_evals,
+        drafts=drafts_for(rows, list(cards) + [lc.card for lc in prior], ctx.asof, draft_themes),
+    )
+    res = llm.run(
+        cfg=lcfg,
+        inputs=inputs,
+        env=env,
+        prior=prior,
+        prior_evals=prior_evals,
+        cache_root=cache_root,
+    )
+    if res.cards:
+        llm.save_ledger(cache_root, ctx.asof, res.cards)
+    if res.info.get("failure"):
+        notes.append(f"LLM 가설 판정 건너뜀: {res.info['failure']} — 직전 장부만 이어 씀")
+    return res
+
+
+def _llm_summary(summary: dict[str, Any], res: llm.HammerLlmResult | None, ctx) -> None:
+    """요약에 LLM 가설 출처·근거·정책 답을 additive 로 붙인다."""
+    by = {} if res is None else {lc.card.id: lc for lc in res.cards}
+    for t in summary["theses"]:
+        lc = by.get(t["id"])
+        t["source"] = "user" if lc is None else "llm"
+        if lc is not None:
+            t["llm"] = {
+                "opened": lc.opened,
+                "rationale": lc.rationale,
+                "sources": lc.sources,
+                "history": lc.history,
+                "closed": lc.closed,
+                "close_reason": lc.close_reason,
+            }
+    pol = {} if res is None else res.policy
+    for p in summary["policy"]:
+        p["llm_judgment"] = pol.get(p["key"])
+    if res is None:
+        summary["hammer_llm"] = {"status": "disabled"}
+        return
+    files = [] if ctx.cadence == "flash" else llm.write_outputs(ctx.output_dir, res)
+    summary["hammer_llm"] = {**res.info, "files": files}
+    summary["hammer_llm"]["sources"] = [] if res.memo is None else list(res.memo["sources"])
+
+
 # --------------------------------------------------------------------------- 표
-def _status_frame(evals, sizing, picks) -> pd.DataFrame:
+def _status_frame(evals, sizing, picks, llm_ids=frozenset()) -> pd.DataFrame:
     recs = []
     for e in sorted(evals, key=lambda x: x.card.id):
         c, s = e.card, sizing[e.card.id]
@@ -266,6 +398,7 @@ def _status_frame(evals, sizing, picks) -> pd.DataFrame:
             {
                 "id": c.id,
                 "title": c.title,
+                "source": "llm" if c.id in llm_ids else "user",
                 "card_status": c.status,
                 "direction": c.direction,
                 "theme": c.theme,
@@ -312,7 +445,7 @@ def _status_frame(evals, sizing, picks) -> pd.DataFrame:
             }
         )
     cols = [
-        "id", "title", "card_status", "direction", "theme", "ref_metric", "ref_source", "created",
+        "id", "title", "source", "card_status", "direction", "theme", "ref_metric", "ref_source", "created",
         "elapsed_weeks", "max_holding_weeks", "entry_ref", "target", "stop", "current",
         "current_date", "pnl", "pnl_points", "R", "stop_hit", "target_hit", "falsified", "falsification",
         "stage", "stage_label", "stage_confidence", "conviction", "suggestion", "suggestion_label",

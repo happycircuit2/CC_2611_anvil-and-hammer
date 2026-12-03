@@ -6,7 +6,7 @@
 | 한국은행 ECOS | 기준금리, 국고채, 환율, 경상수지, 외환보유고, 수출, 가계신용, M2, CPI | `ECOS_API_KEY` | URL 경로 | ecos.bok.or.kr/api → 인증키 신청 |
 | FRED | 미 금리, 달러지수, CPI, WTI, 구리 | `FRED_API_KEY` | 쿼리 `api_key` | fred.stlouisfed.org → My Account → API Keys |
 | KRX Open API | 종목·시세·시가총액, ETF/ETN 일별 정보, 지수 | `KRX_API_KEY` | 헤더 `AUTH_KEY` | openapi.krx.co.kr → 인증키 발급 후 **서비스별 이용신청** |
-| Anthropic Claude API | (선택) 모루 정성 판정 — 원천 데이터가 아니라 판정 도구 (ADR-0009) | `ANTHROPIC_API_KEY` (또는 `CLAUDE_API_KEY`) | SDK (`.[llm]`) | console.anthropic.com → API Keys |
+| Anthropic Claude API | (선택) 모루 정성 판정·망치 가설(웹 검색 도구 포함) — 원천 데이터가 아니라 판정 도구 (ADR-0009·0010) | `ANTHROPIC_API_KEY` (또는 `CLAUDE_API_KEY`) | SDK (`.[llm]`) | console.anthropic.com → API Keys |
 | FDR KRX 캐시 | KRX 대체 (일자별 시세·종목 설명) | — | — | 키 불필요 |
 | pykrx | KRX 대체, 투자자별 매매·지수 PER/PBR | (`KRX_ID`/`KRX_PW`, pykrx 가 직접 읽음) | — | `pip install -e .[sources]` |
 | FinanceDataReader | KOSPI 지수 이력 대체 | — | — | `pip install -e .[sources]` |

@@ -112,7 +112,14 @@ def proposal_frame(
                 "weight": t["weight"], "instruments": "; ".join(
                     f"{i['ticker']} {i['name']}" for i in t.get("instruments") or []
                 ) or None,
-                "note": t.get("suggestion_label"),
+                "note": "; ".join(
+                    x
+                    for x in (
+                        "LLM 가설(사람 미검토)" if t.get("source") == "llm" else "",
+                        t.get("suggestion_label") or "",
+                    )
+                    if x
+                ) or None,
             }
         )  # fmt: skip
     if hedge:

@@ -94,4 +94,5 @@ output/{YYYY-MM}/report.pdf, tables/*.csv, charts/*.png, snapshot.json
 
 - KRX 접근 정책 변화 → 원천 우선순위 조정 (`FallbackChain` 순서만 바꾸면 됨)
 - LLM 정성 판정(§4.6, [ADR-0009](adr/0009-llm-qualitative-judge.md)) — 호출 상한(`max_companies`)·비용 추적은 있고 월 예산 한도는 없음. 비용이 커지면 예산 상한 추가
+- 망치 LLM 가설(§5.5, [ADR-0010](adr/0010-llm-hammer-theses.md)) — 웹 검색 결과는 재현 불가라 응답 캐시가 기준. 장부(`data/cache/hammer_llm/ledger/`)가 호 사이 상태이므로 보관 저장소 동기화가 빠지면 가설이 끊김
 - 보고서 수가 쌓이면 가설 성적표용 별도 저장(현재는 `snapshot.json` 누적)

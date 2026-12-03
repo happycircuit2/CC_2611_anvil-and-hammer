@@ -1,4 +1,4 @@
-# 구현 계획 (P0 ~ P8)
+# 구현 계획 (P0 ~ P9)
 
 기준 사양: [`docs/spec.md`](spec.md). 설계 요약: [`docs/architecture.md`](architecture.md). 결정 기록: [`docs/adr/`](adr/).
 
@@ -14,6 +14,7 @@ flowchart LR
   P5 --> P7[P7 운영·문서]
   P6 --> P7
   P7 --> P8[P8 LLM 정성 판정]
+  P8 --> P9[P9 망치 LLM 가설]
 ```
 
 ## 단계별 모델 · 추론 수준 · 스킬 · 슬래시 커맨드
@@ -28,7 +29,8 @@ flowchart LR
 | **P5 보강** | 정성 근거 자동 수집, 보유 점검, 플래시 리포트 (§4.6, §8.3) | Sonnet / medium | `engineering:code-review` | `/simplify`, `/code-review medium` | ✅ 완료 ([ADR-0006](adr/0006-p5-enhancements.md)) |
 | **P6 검증** | 테스트 보강, 모루 분위 백테스트, 국면 판정 사후 검증 (§10) | Opus / high | `data:statistical-analysis`, `engineering:testing-strategy` | `/code-review high` | ✅ 완료 ([ADR-0007](adr/0007-p6-validation.md), [`backtest.md`](backtest.md), [`validation_matrix.md`](validation_matrix.md); 실데이터 실행은 프로젝트 종료 후) |
 | **P7 운영·문서** | README·런북, 환경 setup script, 월간 정기 실행 | Haiku / low | `engineering:documentation`, `engineering:deploy-checklist` | `/loop` 또는 예약 작업, `/compact` | ✅ 완료 ([ADR-0008](adr/0008-p7-operations.md), [`runbook.md`](runbook.md), [`first_live_run.md`](first_live_run.md), `scripts/cloud_setup.sh`; 정기 실행은 제안만 — 첫 실데이터 실행 확인 후 사용자 결정) |
-| **P8 LLM 정성 판정** | 모루 정성 판정을 Claude API 로 (사용자 판정 우선, LLM 판정 25% 감액, 부정 판정은 경고만) — §4.6 개정 | Opus / high | `claude-api`, `engineering:architecture`, `engineering:testing-strategy` | `/code-review high` | 🔶 PR 검토 중 ([ADR-0009](adr/0009-llm-qualitative-judge.md); 실제 호출은 `ANTHROPIC_API_KEY` 등록 후 첫 실행에서 확인) |
+| **P8 LLM 정성 판정** | 모루 정성 판정을 Claude API 로 (사용자 판정 우선, LLM 판정 25% 감액, 부정 판정은 경고만) — §4.6 개정 | Opus / high | `claude-api`, `engineering:architecture`, `engineering:testing-strategy` | `/code-review high` | ✅ 완료 ([ADR-0009](adr/0009-llm-qualitative-judge.md); 실제 호출은 키가 있는 세션의 첫 실행에서 확인) |
+| **P9 망치 LLM 가설** | 망치 가설 카드 작성·유지·종료와 정책-여건 질문을 Claude API 로 (웹 검색 조사 → 구조화 판정 → 코드 검증 → 장부; 사용자 카드 우선, 같은 사이징 규칙) — §5.4·§5.5 개정 | Opus / high | `claude-api`, `engineering:architecture`, `engineering:testing-strategy` | `/code-review high` | 🔶 PR 검토 중 ([ADR-0010](adr/0010-llm-hammer-theses.md); 실제 호출은 키가 있는 세션의 첫 실행에서 확인) |
 
 ## 위임 규칙 (하위 세션 공통)
 
@@ -49,3 +51,4 @@ flowchart LR
 - **P4** `run --asof` 한 번으로 PDF 생성, 필수 섹션·고지문·기준일/출처 표기, 동일 입력 → 동일 PDF(바이트 또는 텍스트 비교).
 - **P5~P7** 사양서 §10.4 수용 기준 전체 충족, 운영 문서.
 - **P8** 키 없이 기본 테스트 통과(가짜 응답), 키가 없으면 사용자 판정만으로 이전과 같은 보고서, 같은 캐시 → 같은 산출물, 사용자 판정이 항상 우선.
+- **P9** 키 없이 기본 테스트 통과(가짜 응답), 키가 없으면 직전 장부의 LLM 가설만 이어 쓰고 기계적 종료 규칙 적용, 같은 캐시 → 같은 산출물, 사용자 카드가 있는 테마에는 LLM 가설을 열지 않음, 열린 가설의 목표·손절·반증 조건 불변.

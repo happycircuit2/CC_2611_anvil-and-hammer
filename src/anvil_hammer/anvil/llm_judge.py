@@ -34,7 +34,7 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from anvil_hammer.config import LlmJudgeConfig, QualitativeReview, get_api_key
+from anvil_hammer.config import LlmJudgeConfig, QualitativeReview
 from anvil_hammer.data.dart import DartFatal
 from anvil_hammer.errors import DataSourceError, MissingCredentialError
 
@@ -344,18 +344,9 @@ def call_model(client: Any, cfg: LlmJudgeConfig, prompt: str) -> tuple[Judgment,
 
 def make_client(cfg: LlmJudgeConfig) -> Any:
     """Anthropic 클라이언트. 키(env)·SDK 가 없으면 MissingCredentialError / ImportError."""
-    key = None
-    for name in cfg.api_key_envs:
-        try:
-            key = get_api_key(name)
-            break
-        except MissingCredentialError:
-            continue
-    if key is None:
-        raise MissingCredentialError(" / ".join(cfg.api_key_envs))
-    import anthropic  # 선택 의존성 (.[llm])
+    from anvil_hammer.llm import anthropic_client
 
-    return anthropic.Anthropic(api_key=key, timeout=cfg.timeout_sec, max_retries=2)
+    return anthropic_client(cfg.api_key_envs, cfg.timeout_sec)
 
 
 #: 테스트에서 가짜 클라이언트를 주입한다

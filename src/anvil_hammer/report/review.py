@@ -105,7 +105,13 @@ def group_policy(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for r in rows:
         key = str(r.get("key") or r.get("question"))
         g = groups.setdefault(
-            key, {"question": r.get("question"), "rule": r.get("aux_rule"), "items": []}
+            key,
+            {
+                "key": r.get("key"),
+                "question": r.get("question"),
+                "rule": r.get("aux_rule"),
+                "items": [],
+            },
         )
         g["items"].append(r)
     for g in groups.values():
@@ -188,6 +194,7 @@ def section9(
     drafts_auto: list[str],
     policy_groups: list[dict[str, Any]],
     states: list[dict[str, Any]],
+    llm_theses: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """사용자가 직접 판단할 항목 — 정성 미검토·활성화 대기·정책 user_judgment·반증/손절 근접."""
     weight = {p["id"]: p.get("weight") for p in positions}
@@ -266,9 +273,28 @@ def section9(
         ],
         "drafts_auto": [{"id": d, "path": f"hammer/drafts/{d}.yaml"} for d in drafts_auto],
         "policy": [
-            {"question": g["question"], "aux": [i for i in g["items"] if i.get("label")][:3]}
+            {
+                "question": g["question"],
+                "aux": [i for i in g["items"] if i.get("label")][:3],
+                "llm": g.get("llm"),
+            }
             for g in policy_groups
         ],
+        # LLM 가설(사람 미검토) — 확인 권장 (ADR-0010). 활성은 비중 순, 이번 호 종료는 뒤에
+        "llm_theses": sorted(
+            (
+                {
+                    "id": t["id"],
+                    "title": t["title"],
+                    "status": t["card_status"],
+                    "weight": t.get("weight"),
+                    "close_reason": (t.get("llm") or {}).get("close_reason"),
+                    "path": f"hammer/llm/theses/{t['id']}.yaml",
+                }
+                for t in llm_theses or []
+            ),
+            key=lambda x: (x["status"] != "active", -(x["weight"] or 0), x["id"]),
+        ),
         "near": [
             {
                 "id": s["id"],

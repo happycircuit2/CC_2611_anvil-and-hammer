@@ -67,13 +67,13 @@
   <table>
     <tr><th>가설</th><th>방향</th><th class="r">R</th><th>단계</th><th class="r">제안 비중</th><th>상태 제안</th></tr>
     {% for t in focus %}
-    <tr><td>{{ t.title }}</td><td>{{ '롱' if t.direction == 'long' else '숏(인버스)' }}</td><td class="r">{{ t.R | num(2) }}</td><td>{{ t.stage_label | text }}</td><td class="r">{{ t.weight | pct }}</td><td>{{ t.suggestion_label | text }}</td></tr>
+    <tr><td>{{ t.title }}{% if t.source == 'llm' %} <span class="tag warn">LLM 가설</span>{% endif %}</td><td>{{ '롱' if t.direction == 'long' else '숏(인버스)' }}</td><td class="r">{{ t.R | num(2) }}</td><td>{{ t.stage_label | text }}</td><td class="r">{{ t.weight | pct }}</td><td>{{ t.suggestion_label | text }}</td></tr>
     {% endfor %}
   </table>
   {% else %}
   <p class="na">활성 가설 카드가 없습니다 — 아래 '3. 망치: 가설 카드'의 초안·조건 충족 여부를 검토 대상으로 확인하세요.</p>
   {% endif %}
-  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml 가설 카드 평가 (사양서 §5.5~5.6).</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml 가설 카드{% if hammer_llm.get('active') %}·LLM 가설 장부{% endif %} 평가 (사양서 §5.5~5.6).</p>
   {% if regime.get('hedge_suggested') %}
   <div class="notice"><b>Risk-Off 헤지 제안:</b> {{ hedge.title if hedge else 'KOSPI200 인버스(1배) 헤지 가설 초안' }} — 모루 보유를 정리하지 않고 모루 베타 일부를 가리는 방안을 <b>검토 대상</b>으로 제시합니다. 비중·수단·활성화는 사용자가 정합니다.</div>
   {% endif %}
@@ -119,12 +119,13 @@
     <tr><th>보조 지표</th><th class="r">값</th><th>플래그</th></tr>
     {% for g in policy_groups %}
     <tr class="group"><td colspan="3">Q{{ loop.index }}. {{ g.question }}{% if g.flagged %} <span class="tag warn">⚑ 확인 {{ g.flagged }}건</span>{% endif %}</td></tr>
+    {% if g.llm %}<tr><td colspan="3" class="small"><span class="tag warn">LLM 판단(사람 미검토)</span> <b>{{ g.llm.label }}</b> — {{ g.llm.rationale }}{% if g.llm.sources %} <span class="small">(출처: {% for s in g.llm.sources[:3] %}{{ s.title or s.url }}{% if not loop.last %}; {% endif %}{% endfor %})</span>{% endif %}</td></tr>{% endif %}
     {% for p in g['items'] %}
     <tr><td>{{ p.label | text }}</td><td class="r">{{ p.value | num(2) }} <span class="small">{{ p.unit | text if p.value is not none else '' }}</span></td><td>{% if p.aux_flag in (true, 'True') %}<span class="tag warn">⚑ 확인</span>{% else %}<span class="na">—</span>{% endif %}</td></tr>
     {% endfor %}
     {% endfor %}
   </table>
-  <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 보조 수치 (사양서 §5.4). 질문별로 묶어 표시하며, 코드는 판단하지 않고 user_judgment 는 사용자가 채웁니다.</p>
+  <p class="src">기준일 {{ asof_text }} · 출처: 매크로 대시보드 보조 수치 (사양서 §5.4). 질문별로 묶어 표시하며, 코드는 판단하지 않습니다{% if hammer_llm.get('market_view') is not none %}. LLM 판단은 참고용이며{% endif %} user_judgment 는 사용자가 채웁니다(사용자 판단 우선).</p>
   {% endif %}
 </section>
 
@@ -134,7 +135,7 @@
   <p class="small">망치는 국내 상장 ETF/ETN 으로만 표현합니다. 아래는 가설의 조건 충족 여부와 검토 대상 수단 후보이며 매수 지시가 아닙니다.</p>
   {% for t in active_theses %}
   <div class="card">
-    <h3>{{ t.title }} <span class="tag hammer">{{ '롱' if t.direction == 'long' else '숏(인버스)' }}</span> <span class="tag">{{ t.id }}</span></h3>
+    <h3>{{ t.title }} <span class="tag hammer">{{ '롱' if t.direction == 'long' else '숏(인버스)' }}</span> <span class="tag">{{ t.id }}</span>{% if t.source == 'llm' %} <span class="tag warn">LLM 가설(사람 미검토)</span>{% endif %}</h3>
     <p>{{ t.hypothesis }}</p>
     <dl>
       <dt>근거 지표</dt><dd>{{ (t.evidence or []) | join(', ') | text }}</dd>
@@ -146,12 +147,15 @@
       <dt>제안 비중</dt><dd><b>{{ t.weight | pct }}</b> <span class="small">확신도 {{ t.conviction }} · 상태 제안: {{ t.suggestion_label | text }}</span></dd>
       <dt>수단 후보</dt><dd>{% if t.instruments %}{% for i in t.instruments %}{{ i.ticker }} {{ i.name }} ({{ '%+d'|format(i.leverage) }}x){% if not loop.last %}; {% endif %}{% endfor %}{% else %}통과한 후보 없음 (—){% endif %}</dd>
       {% if t.reasons %}<dt>점검 사유</dt><dd>{{ t.reasons | join('; ') }}</dd>{% endif %}
+      {% if t.source == 'llm' and t.llm %}<dt>LLM 근거</dt><dd class="small">{{ t.llm.rationale | text }} (열린 날 {{ t.llm.opened }} · 목표·손절·반증 조건은 열린 뒤 바꾸지 않음)</dd>
+      {% if t.llm.sources %}<dt>출처</dt><dd class="small">{% for s in t.llm.sources[:5] %}{{ s.title or s.url }} — {{ s.url }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}{% endif %}
     </dl>
   </div>
   {% else %}
   <p class="na">활성(active) 가설 카드가 없습니다. theses/*.yaml 에서 status 를 active 로 바꾸면 제안 비중이 계산됩니다.</p>
   {% endfor %}
-  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml, 매크로 대시보드, KRX ETF/ETN 일별매매정보. 단계는 추정이며 확정 신호가 아닙니다.</p>
+  {% if closed_llm %}<p class="small">이번 호 종료된 LLM 가설: {% for t in closed_llm %}{{ t.id }} {{ t.title }} — {{ (t.llm or {}).get('close_reason') | text }}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+  <p class="src">기준일 {{ asof_text }} · 출처: theses/*.yaml{% if hammer_llm.get('status') not in (none, 'disabled') %}, LLM 가설 장부(웹 검색 조사 메모·출처는 부록 A){% endif %}, 매크로 대시보드, KRX ETF/ETN 일별매매정보. 단계는 추정이며 확정 신호가 아닙니다. LLM 가설은 사람이 검토하지 않았으며 사용자 카드와 같은 규칙으로 비중을 계산합니다.</p>
 
   <h3>초안 가설 목록 (활성화는 사용자만)</h3>
   {% if draft_theses or drafts_auto %}
@@ -179,7 +183,7 @@
   <table>
     <tr><th>카드</th><th>상태</th><th>방향</th><th class="r">진입 기준</th><th class="r">현재</th><th class="r">손익</th><th class="r">R</th><th>반증</th><th>상태 제안</th></tr>
     {% for t in theses %}
-    <tr><td>{{ t.id }}<br><span class="small">{{ t.title }}</span></td><td>{{ t.card_status }}</td><td>{{ '롱' if t.direction == 'long' else '숏' }}</td>
+    <tr><td>{{ t.id }}{% if t.source == 'llm' %} <span class="tag warn">LLM</span>{% endif %}<br><span class="small">{{ t.title }}</span></td><td>{{ t.card_status }}</td><td>{{ '롱' if t.direction == 'long' else '숏' }}</td>
         <td class="r">{{ t.entry_ref | num(2) }}</td><td class="r">{{ t.current | num(2) }}</td>
         <td class="r {{ 'pos' if (t.pnl or 0) > 0 else ('neg' if (t.pnl or 0) < 0 else '') }}">{{ t.pnl | pct(1, true) }}</td>
         <td class="r">{{ t.R | num(2) }}</td><td>{{ '반증 신호' if t.falsified else '미충족' }}</td><td>{{ t.suggestion_label | text }}</td></tr>
@@ -354,6 +358,13 @@
   </table>
   <p class="small">LLM 이 DART 사업보고서 원문에서 판정·인용한 결과입니다. 동의하면 파일을 <code>qualitative/{종목코드}.yaml</code> 로 복사(필요하면 고쳐서)하면 '완료'가 되어 감액이 풀립니다. 사용자 판정이 항상 우선합니다.{% if llm_judge.get('status') %} 이번 호 판정: {{ (llm_judge.get('judged') or []) | length }}개 · 실패 {{ (llm_judge.get('failures') or []) | length }}개 · 상태 {{ llm_judge.get('status') }}.{% endif %}</p>
   {% else %}<p class="na">없음{% if llm_judge.get('status') == 'disabled' %} (LLM 정성 판정 미사용){% endif %}.</p>{% endif %}
+  <h3>LLM 가설 확인 권장 ({{ s9.llm_theses | length }}개{% if s9.llm_theses %} — 사람 미검토, 사용자 카드와 같은 비중 규칙{% endif %})</h3>
+  {% if s9.llm_theses %}
+  <table class="short"><tr><th>가설</th><th>상태</th><th class="r">제안 비중</th><th>파일</th></tr>
+    {% for u in s9.llm_theses %}<tr><td>☐ {{ u.id }} <span class="small">{{ u.title }}</span></td><td>{{ '활성' if u.status == 'active' else '종료' }}{% if u.close_reason %} <span class="small">({{ u.close_reason }})</span>{% endif %}</td><td class="r">{{ u.weight | pct }}</td><td class="small">output/…/{{ u.path }}</td></tr>{% endfor %}
+  </table>
+  <p class="small">LLM 이 웹 검색 조사(output/…/hammer/llm/research.md)와 대시보드를 읽고 작성·관리하는 가설입니다. 동의하면 파일을 <code>theses/</code> 로 복사하고 id 를 H- 로 바꾸면 사용자 카드가 되며, 그 테마에서는 사용자 카드가 항상 우선합니다. 반증·손절·기간 조건은 코드가 기계적으로 적용해 종료합니다.{% if hammer_llm.get('status') %} 이번 호: 새 가설 {{ (hammer_llm.get('opened') or []) | length }}개 · 종료 {{ (hammer_llm.get('closed') or []) | length }}개 · 버림 {{ (hammer_llm.get('rejected') or []) | length }}개 · 웹 검색 {{ hammer_llm.get('web_searches') or 0 }}회 · 상태 {{ hammer_llm.get('status') }}.{% endif %}</p>
+  {% else %}<p class="na">없음{% if hammer_llm.get('status') == 'disabled' %} (LLM 가설 미사용){% elif hammer_llm.get('failure') %} ({{ hammer_llm.get('failure') }}){% endif %}.</p>{% endif %}
   <h3>활성화 대기 가설</h3>
   {% if s9.pending_thesis or s9.drafts_auto %}<ul class="tight">
     {% for t in s9.pending_thesis %}<li>☐ {{ t.id }} {{ t.title }} — status 를 active 로 바꿀지 검토 <span class="small">({{ t.path }})</span></li>{% endfor %}
@@ -362,7 +373,7 @@
   <h3>반증·손절 근접 가설</h3>
   {% if s9.near %}<ul class="tight">{% for n in s9.near %}<li>☐ {{ n.id }} {{ n.title }} — {{ n.points | join('; ') }}</li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
   <h3>정책-여건 질문 (user_judgment 빈칸)</h3>
-  {% if s9.policy %}<ul class="tight">{% for g in s9.policy %}<li>☐ {{ g.question }} <span class="small">(보조: {% for a in g.aux %}{{ a.label | text }} {{ a.value | num(2) }}{% if not loop.last %}, {% endif %}{% endfor %})</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
+  {% if s9.policy %}<ul class="tight">{% for g in s9.policy %}<li>☐ {{ g.question }} <span class="small">(보조: {% for a in g.aux %}{{ a.label | text }} {{ a.value | num(2) }}{% if not loop.last %}, {% endif %}{% endfor %}{% if g.llm %} · LLM 판단: {{ g.llm.label }}{% endif %})</span></li>{% endfor %}</ul>{% else %}<p class="na">없음.</p>{% endif %}
   <h3>기타</h3>
   <ul class="tight">
     <li>☐ config/tax.yaml 의 세율·과세 자리표시를 발간 시점 기준으로 직접 확인 (보고서는 세무 판단을 하지 않음)</li>
@@ -381,11 +392,17 @@
     <li><b>망치(Hammer)</b>: 매크로 지표의 10년 롤링 Z-점수로 국면(RiskScore)·쏠림을 보고, 사용자 가설 카드(반증 조건·R·단계)를 평가해 사이징. 수단은 KRX ETP 마스터에서 키워드·유동성·괴리율 필터로 자동 선별.</li>
     <li><b>포트폴리오</b>: 국면 → 현금 목표 → 망치 합계 → 나머지를 모루에 AnvilScore×(1+안전마진) 비례, 종목·업종 상한 워터필링, 직전 호 대비 회전율 억제(top_n×1.5).</li>
     <li><b>시점 정합성</b>: 재무는 공시 접수일(rcept_dt) 기준 최신 정정본만 사용.</li>
+    <li><b>망치 LLM 가설</b>: 사용자 카드가 없는 테마에 한해 LLM 이 웹 검색 조사 메모와 대시보드로 가설 카드를 작성·유지·종료합니다. 기준 지표 현재값(진입 기준)·지표 id·반증 규칙 문법·가격 순서는 코드가 검증하고, 열린 뒤 목표·손절·반증 조건은 바꾸지 않으며, 반증 충족·손절·기간 초과·목표 도달이면 코드가 자동 종료합니다. 비중은 사용자 카드와 같은 규칙입니다.</li>
     <li><b>정성 판정</b>: 사용자 판정이 우선, 빈칸은 LLM 이 기준일 이전 DART 사업보고서 원문만 읽고 인용과 함께 판정(인용 미확인 → 판단 불가). LLM 판정은 비중 감액, 부정 판정은 경고만.</li>
   </ul>
   <h3>파라미터 값</h3>
   <table>{% for k, v in params %}<tr><td>{{ k }}</td><td class="r">{{ v }}</td></tr>{% endfor %}</table>
   <p class="src">기준일 {{ asof_text }} · 출처: config/settings.yaml.</p>
+  {% if llm_sources %}
+  <h3>망치 LLM 조사 출처 (웹 검색)</h3>
+  <ol class="tight small">{% for s in llm_sources %}<li>{{ s.title or s.url }} — {{ s.url }}</li>{% endfor %}</ol>
+  <p class="src">기준일 {{ asof_text }} · 출처: 망치 LLM 조사 메모(output/…/hammer/llm/research.md). 웹 검색은 실행 시점의 웹을 보므로 기준일 이후 정보가 섞였을 수 있습니다.</p>
+  {% endif %}
   <h3>데이터 출처·기준일</h3>
   {% if ds_rows %}
   <table><tr><th>데이터셋</th><th>상태</th><th>원천</th><th class="r">행 수</th></tr>
@@ -437,7 +454,7 @@
   <p class="src">기준일 {{ asof_text }} · 검증 기간 {{ v.regime.first }}~{{ v.regime.last }} ({{ v.regime.labeled }}개월) · 출처: output/validation regime_summary.csv. 괄호 = 이력 부족 지표가 없고 적용 가중치가 충분한 달.</p>
   {% endif %}
   <h3>한계</h3>
-  <ul class="tight"><li>LLM 정성 판정은 과거 시점의 판단을 재현할 수 없어(모델이 이후 정보를 알고 있을 수 있음) 이 검증에 포함되지 않습니다 — 검증은 정량 관문·점수만 다룹니다.</li>{% for n in v.notes %}<li>{{ n }}</li>{% endfor %}{% if v.notes_more %}<li class="small">외 {{ v.notes_more }}건 — manifest.json 참고</li>{% endif %}</ul>
+  <ul class="tight"><li>LLM 정성 판정과 망치 LLM 가설은 과거 시점의 판단을 재현할 수 없어(모델이 이후 정보를 알고 있을 수 있음) 이 검증에 포함되지 않습니다 — 검증은 정량 관문·점수와 국면 판정만 다룹니다.</li>{% for n in v.notes %}<li>{{ n }}</li>{% endfor %}{% if v.notes_more %}<li class="small">외 {{ v.notes_more }}건 — manifest.json 참고</li>{% endif %}</ul>
   <p class="src">기준일 {{ asof_text }} · 검증 데이터 마지막 날짜 {{ v.data_end }} · 출처: output/validation/manifest.json.</p>
 </section>
 {% endif %}
