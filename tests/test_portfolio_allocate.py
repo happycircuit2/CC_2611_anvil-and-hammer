@@ -105,6 +105,22 @@ def test_unreviewed_qualitative_is_haircut_not_excluded():
     assert w["000002"].weight == pytest.approx(w["000001"].weight * 0.5)
 
 
+def test_llm_judged_qualitative_has_smaller_haircut():
+    """사람 미검토 LLM 판정은 25%, 미완료는 50% 감액 (ADR-0009)."""
+    df = cands(
+        [row(1, "A", 30, 0.2),
+         row(2, "B", 30, 0.2, qualitative_status="LLM 판정", qualitative_complete=True),
+         row(3, "C", 30, 0.2, qualitative_status="정성 검토 미완료", qualitative_complete=False)]
+        + [row(i, f"업종{i}", 30, 0.1) for i in range(4, 12)]
+    )  # fmt: skip
+    a = allocate(df, hammer(), CFG, set())
+    w = {p.ticker: p for p in a.positions}
+    assert CFG.settings.anvil.llm_qualitative_haircut == 0.25
+    assert w["000002"].haircut and not w["000001"].haircut
+    assert w["000002"].weight == pytest.approx(w["000001"].weight * 0.75)
+    assert w["000003"].weight == pytest.approx(w["000001"].weight * 0.5)
+
+
 def test_min_holdings_fills_beyond_top_n():
     cfg = load_config(REPO, **{})
     rows = [row(i, f"업종{i}", 60 - i, 0.2) for i in range(1, 31)]

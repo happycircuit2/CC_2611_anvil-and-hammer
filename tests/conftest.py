@@ -10,7 +10,16 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 
 #: 기본 테스트는 실제 키·네트워크 없이 돌아야 한다 (@pytest.mark.network 테스트만 예외)
-KEY_ENVS = ("DART_API_KEY", "ECOS_API_KEY", "FRED_API_KEY", "KRX_API_KEY", "KRX_ID", "KRX_PW")
+KEY_ENVS = (
+    "DART_API_KEY",
+    "ECOS_API_KEY",
+    "FRED_API_KEY",
+    "KRX_API_KEY",
+    "KRX_ID",
+    "KRX_PW",
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_API_KEY",
+)
 
 
 @pytest.fixture(autouse=True)

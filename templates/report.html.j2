@@ -203,7 +203,7 @@
     <tr><td>유니버스 포함 (일반 {{ funnel.get('universe_general') | num(0) }} · 금융 {{ funnel.get('universe_financial') | num(0) }})</td><td class="r">{{ funnel.get('universe') | num(0) }}</td></tr>
     <tr><td>관문 통과 (일반 {{ funnel.get('gate_pass_general') | num(0) }} · 금융 {{ funnel.get('gate_pass_financial') | num(0) }})</td><td class="r">{{ funnel.get('gate_pass') | num(0) }}</td></tr>
     <tr><td>관문 탈락 / 판정 불가</td><td class="r">{{ funnel.get('gate_fail') | num(0) }} / {{ funnel.get('gate_na') | num(0) }}</td></tr>
-    <tr><td>가격 매력 배지 (안전마진 ≥ {{ pdict.margin_badge }}) · 정성 검토 완료</td><td class="r">{{ funnel.get('price_badge') | num(0) }} · {{ funnel.get('qualitative_complete') | num(0) }}</td></tr>
+    <tr><td>가격 매력 배지 (안전마진 ≥ {{ pdict.margin_badge }}) · 정성 판정 있음 (그중 LLM 판정)</td><td class="r">{{ funnel.get('price_badge') | num(0) }} · {{ funnel.get('qualitative_complete') | num(0) }} ({{ funnel.get('qualitative_llm', 0) | num(0) }})</td></tr>
   </table>
   <p class="src">기준일 {{ asof_text }} · 출처: 모루 스크리닝 결과.</p>
   </div>
@@ -229,11 +229,13 @@
       <div>AnvilScore <b>{{ r.anvil_score | num(1) }}</b> · 안전마진 <b>{{ r.margin_of_safety | pct(1, true) }}</b> {% if r.price_badge in (true, 'True') %}<span class="tag anvil">가격 매력</span>{% endif %}</div>
     </div>
     <img src="{{ r.chart }}" alt="{{ r.name }} 스코어카드">
-    <p class="small">정성 체크리스트: <b>{{ r.qualitative_status | text }}</b>{% if r.sell_trigger_count and r.sell_trigger_count > 0 %} · <span class="tag warn">사전 기록 매도 조건 {{ r.sell_trigger_count | int }}건 — 점검 대상</span> {{ r.sell_triggers | text }}{% else %} · 사전 기록 매도 조건 {{ '없음' if r.sell_triggers is none else r.sell_triggers }}{% endif %}{% if r.data_flags %} · 확인 필요: {{ r.data_flags }}{% endif %}</p>
+    <p class="small">정성 체크리스트: <b>{{ r.qualitative_status | text }}</b>{% if r.qualitative_status == 'LLM 판정' %} <span class="tag warn">LLM 판정(사람 미검토)</span>{% elif r.qualitative_source == '사용자+LLM' %} <span class="small">(사용자 판정 + 빈칸은 LLM)</span>{% endif %}{% if r.qualitative_flags %} · <span class="tag warn">정성 경고</span> {{ r.qualitative_flags | text }}{% endif %}{% if r.sell_trigger_count and r.sell_trigger_count > 0 %} · <span class="tag warn">사전 기록 매도 조건 {{ r.sell_trigger_count | int }}건 — 점검 대상</span> {{ r.sell_triggers | text }}{% else %} · 사전 기록 매도 조건 {{ '없음' if r.sell_triggers is none else r.sell_triggers }}{% endif %}{% if r.data_flags %} · 확인 필요: {{ r.data_flags }}{% endif %}</p>
+    {% if r.qualitative_summary and r.qualitative_source in ('LLM', '사용자+LLM') %}<p class="small">사업 요약({{ 'LLM' if r.qualitative_source == 'LLM' else '사용자/LLM' }}): {{ r.qualitative_summary | text }}</p>{% endif %}
+    {% if r.llm_sell_triggers %}<p class="small">LLM 이 제안한 매도 점검 조건(기록되지 않음 — 채택은 사용자 몫): {{ r.llm_sell_triggers | text }}</p>{% endif %}
     {% set ev = r.evidence %}
     {% if ev %}
     <p class="small ev"><b>근거(자동 수집·판정 아님)</b>
-      {% if ev.business_report_url %}<a href="{{ ev.business_report_url }}">사업의 내용(DART 사업보고서 {{ ev.business_report_fy | num(0) }}년)</a>{% else %}사업보고서 링크 —{% endif %}
+      {% if ev.business_report_url %}<a href="{{ ev.business_report_url }}">사업의 내용(DART 사업보고서 {{ ev.business_report_fy | int if ev.business_report_fy is not none else '—' }}년)</a>{% else %}사업보고서 링크 —{% endif %}
       · 최대주주 {{ ev.holder_trend | text }}{% if ev.holder_total_ratio is not none %} (특수관계인 합계 {{ ev.holder_total_ratio | num(1) }}%){% endif %}
       · 자사주 취득 {{ ev.buyback_count | num(0) }}건·소각 {{ ev.cancel_count | num(0) }}건
       · 밸류업 공시 {{ ('있음 (' ~ ev.value_up_date ~ ')') if ev.value_up in (true, 'True') else '확인되지 않음' }}
@@ -250,7 +252,7 @@
 {# ============================ 7. 포트폴리오 제안 ============================ #}
 <section>
   <h2>7. 포트폴리오 제안</h2>
-  <p class="small">비중 ∝ AnvilScore × (1 + 안전마진), 종목당 ≤{{ caps.stock | pct(0) }}·업종당 ≤{{ caps.sector | pct(0) }}(포트폴리오 대비), 정성 검토 미완료는 비중 {{ pdict.haircut }} 감액. 모두 검토 대상 제안입니다.</p>
+  <p class="small">비중 ∝ AnvilScore × (1 + 안전마진), 종목당 ≤{{ caps.stock | pct(0) }}·업종당 ≤{{ caps.sector | pct(0) }}(포트폴리오 대비), 정성 검토 미완료는 비중 {{ pdict.haircut }}, 사람이 검토하지 않은 LLM 판정은 {{ pdict.llm_haircut }} 감액. 모두 검토 대상 제안입니다.</p>
   <table>
     <tr><th>구분</th><th>종목/가설</th><th>업종·테마</th><th class="r">비중</th><th class="r">순위</th><th class="r">AnvilScore</th><th class="r">안전마진</th><th>비고</th></tr>
     {% for p in positions %}
@@ -340,10 +342,18 @@
   <table>
     <tr><th>종목</th><th class="r">순위</th><th class="r">제안 비중</th><th>작성 보조 자료</th></tr>
     {% for u in s9.unreviewed %}<tr><td>☐ {{ u.name | text }} <span class="small">{{ u.ticker }}</span></td><td class="r">{{ u.rank | num(0) }}</td><td class="r">{{ u.weight | pct }}</td>
-      <td class="small">{% if u.draft %}output/…/{{ u.draft }}{% else %}qualitative/_template.yaml{% endif %}{% if u.report_url %} · <a href="{{ u.report_url }}">사업보고서</a>{% endif %}</td></tr>{% endfor %}
+      <td class="small">{% if u.draft %}output/…/{{ u.draft }}{% else %}qualitative/_template.yaml{% endif %}{% if u.llm %} · LLM 판정(일부 판단 불가) output/…/{{ u.llm }}{% endif %}{% if u.report_url %} · <a href="{{ u.report_url }}">사업보고서</a>{% endif %}</td></tr>{% endfor %}
   </table>
   <p class="small">초안은 근거만 채워져 있고 판정 칸은 모두 비어 있습니다 → <code>qualitative/{종목코드}.yaml</code> 로 복사해 직접 판단해 채우세요.</p>
   {% else %}<p class="na">없음.</p>{% endif %}
+  <h3>LLM 판정 확인 권장 ({{ s9.llm_judged | length }}개{% if s9.llm_judged %} — 사람 미검토, 비중 {{ pdict.llm_haircut }} 감액 적용 중{% endif %})</h3>
+  {% if s9.llm_judged %}
+  <table>
+    <tr><th>종목</th><th class="r">순위</th><th class="r">제안 비중</th><th>정성 경고</th><th>판정 파일</th></tr>
+    {% for u in s9.llm_judged %}<tr><td>☐ {{ u.name | text }} <span class="small">{{ u.ticker }}</span></td><td class="r">{{ u.rank | num(0) }}</td><td class="r">{{ u.weight | pct }}</td><td class="small">{{ u.flags | text if u.flags else '—' }}</td><td class="small">output/…/{{ u.path }}</td></tr>{% endfor %}
+  </table>
+  <p class="small">LLM 이 DART 사업보고서 원문에서 판정·인용한 결과입니다. 동의하면 파일을 <code>qualitative/{종목코드}.yaml</code> 로 복사(필요하면 고쳐서)하면 '완료'가 되어 감액이 풀립니다. 사용자 판정이 항상 우선합니다.{% if llm_judge.get('status') %} 이번 호 판정: {{ (llm_judge.get('judged') or []) | length }}개 · 실패 {{ (llm_judge.get('failures') or []) | length }}개 · 상태 {{ llm_judge.get('status') }}.{% endif %}</p>
+  {% else %}<p class="na">없음{% if llm_judge.get('status') == 'disabled' %} (LLM 정성 판정 미사용){% endif %}.</p>{% endif %}
   <h3>활성화 대기 가설</h3>
   {% if s9.pending_thesis or s9.drafts_auto %}<ul class="tight">
     {% for t in s9.pending_thesis %}<li>☐ {{ t.id }} {{ t.title }} — status 를 active 로 바꿀지 검토 <span class="small">({{ t.path }})</span></li>{% endfor %}
@@ -371,6 +381,7 @@
     <li><b>망치(Hammer)</b>: 매크로 지표의 10년 롤링 Z-점수로 국면(RiskScore)·쏠림을 보고, 사용자 가설 카드(반증 조건·R·단계)를 평가해 사이징. 수단은 KRX ETP 마스터에서 키워드·유동성·괴리율 필터로 자동 선별.</li>
     <li><b>포트폴리오</b>: 국면 → 현금 목표 → 망치 합계 → 나머지를 모루에 AnvilScore×(1+안전마진) 비례, 종목·업종 상한 워터필링, 직전 호 대비 회전율 억제(top_n×1.5).</li>
     <li><b>시점 정합성</b>: 재무는 공시 접수일(rcept_dt) 기준 최신 정정본만 사용.</li>
+    <li><b>정성 판정</b>: 사용자 판정이 우선, 빈칸은 LLM 이 기준일 이전 DART 사업보고서 원문만 읽고 인용과 함께 판정(인용 미확인 → 판단 불가). LLM 판정은 비중 감액, 부정 판정은 경고만.</li>
   </ul>
   <h3>파라미터 값</h3>
   <table>{% for k, v in params %}<tr><td>{{ k }}</td><td class="r">{{ v }}</td></tr>{% endfor %}</table>
@@ -387,6 +398,7 @@
   {% for g in gate_fail_rows %}<tr><td>{{ g.gate }}</td><td>{{ g.label }}</td><td>{{ g.result }}</td><td class="r">{{ g.n }}</td></tr>{% endfor %}</table>
   {% else %}<p class="na">관문 탈락 기록 없음 (—).</p>{% endif %}
   <p class="src">기준일 {{ asof_text }} · 출처: 모루 관문 결과(anvil_gate_failures.csv).</p>
+  <div class="keep">{# 고지문만 따로 다음 쪽에 남지 않게 용어집과 묶는다 #}
   <h3>용어집</h3>
   <table>
     <tr><td>AnvilScore</td><td>관문 통과 종목의 그룹 점수(질·현금·안전·경영·가치) 가중 합 (0~100)</td></tr>
@@ -398,6 +410,7 @@
     <tr><td>괴리율</td><td>ETF 종가의 NAV(ETN 은 지표가치) 대비 차이. 기초자산이 국내면 ≤1%, 해외면 ≤2% 를 검토 기준으로 사용</td></tr>
   </table>
   <div class="disc"><b>고지</b> — {{ disclaimer }}</div>
+  </div>
 </section>
 
 {# ============================ 부록 B (선택, P6 참고용 검증) ============================ #}
@@ -424,7 +437,7 @@
   <p class="src">기준일 {{ asof_text }} · 검증 기간 {{ v.regime.first }}~{{ v.regime.last }} ({{ v.regime.labeled }}개월) · 출처: output/validation regime_summary.csv. 괄호 = 이력 부족 지표가 없고 적용 가중치가 충분한 달.</p>
   {% endif %}
   <h3>한계</h3>
-  <ul class="tight">{% for n in v.notes %}<li>{{ n }}</li>{% endfor %}{% if v.notes_more %}<li class="small">외 {{ v.notes_more }}건 — manifest.json 참고</li>{% endif %}</ul>
+  <ul class="tight"><li>LLM 정성 판정은 과거 시점의 판단을 재현할 수 없어(모델이 이후 정보를 알고 있을 수 있음) 이 검증에 포함되지 않습니다 — 검증은 정량 관문·점수만 다룹니다.</li>{% for n in v.notes %}<li>{{ n }}</li>{% endfor %}{% if v.notes_more %}<li class="small">외 {{ v.notes_more }}건 — manifest.json 참고</li>{% endif %}</ul>
   <p class="src">기준일 {{ asof_text }} · 검증 데이터 마지막 날짜 {{ v.data_end }} · 출처: output/validation/manifest.json.</p>
 </section>
 {% endif %}

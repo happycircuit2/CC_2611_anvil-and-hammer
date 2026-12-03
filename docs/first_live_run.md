@@ -22,7 +22,7 @@ flowchart TD
 
 ```bash
 bash scripts/cloud_setup.sh          # 클라우드/Debian 계열: Pango·HarfBuzz·한글 폰트·pip install (저장소 상위 폴더에서 실행)
-# 로컬이면: pip install -e ".[dev,report,sources]"  +  시스템 패키지(README 설치 절)
+# 로컬이면: pip install -e ".[dev,report,sources,llm]"  +  시스템 패키지(README 설치 절)
 fc-list :lang=ko | head -n 3         # 한글 폰트 확인
 python -m anvil_hammer --version
 pytest                               # 오프라인 전체 통과 (약 570+ 개)
@@ -38,11 +38,12 @@ ruff check . && ruff format --check .
 | `FRED_API_KEY` | 미국 지표 5개 | 없으면 공개 CSV 로 대체(빈티지 아님) |
 | `KRX_API_KEY` | KRX Open API | **서비스별 이용신청 승인** 필요 (파생상품지수 포함) |
 | `KRX_ID`, `KRX_PW` | pykrx 로그인 (외국인·개인 수급, KOSPI PER/PBR) | 없으면 4개 지표 결측 |
+| `ANTHROPIC_API_KEY` 또는 `CLAUDE_API_KEY` | (선택) 모루 LLM 정성 판정 (`.[llm]`) | 없으면 사용자 판정만. 사용료 발생 (ADR-0009) |
 
 ```bash
 python - <<'EOF'
 import os
-for k in ("DART_API_KEY","ECOS_API_KEY","FRED_API_KEY","KRX_API_KEY","KRX_ID","KRX_PW"):
+for k in ("DART_API_KEY","ECOS_API_KEY","FRED_API_KEY","KRX_API_KEY","KRX_ID","KRX_PW","ANTHROPIC_API_KEY","CLAUDE_API_KEY"):
     print(f"{k:14s}", "설정됨" if os.environ.get(k) else "없음")   # 값은 출력하지 않는다
 EOF
 ```

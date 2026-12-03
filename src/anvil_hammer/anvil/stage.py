@@ -29,6 +29,7 @@ import pandas as pd
 
 from anvil_hammer.anvil import evidence as evidence_mod
 from anvil_hammer.anvil import gates as gates_mod
+from anvil_hammer.anvil import llm_judge as llm_mod
 from anvil_hammer.anvil import qualitative as qual_mod
 from anvil_hammer.anvil.metrics import (
     METRIC_COLUMNS,
@@ -88,9 +89,13 @@ CANDIDATE_COLUMNS = [
     "badges",
     "qualitative_status",
     "qualitative_complete",
+    "qualitative_source",
     "reviewed_at",
+    "qualitative_flags",
+    "qualitative_summary",
     "sell_trigger_count",
     "sell_triggers",
+    "llm_sell_triggers",
     "in_top_n",
     "fy_start",
     "latest_fy",
@@ -378,6 +383,44 @@ def _summary(
     }
 
 
+def apply_llm_reviews(
+    res: ScreenResult,
+    reviews: dict[str, QualitativeReview],
+    llm_reviews: dict[str, QualitativeReview],
+    llm_triggers: dict[str, list[str]],
+    top_n: int,
+) -> ScreenResult:
+    """LLM 판정을 합쳐 정성 열을 다시 만든다 (지표·점수·순위는 그대로). ADR-0009."""
+    cols = [c for c in qual_mod.REVIEW_COLUMNS if c != "ticker"]
+    tickers = res.full["ticker"].tolist()
+    table = qual_mod.review_table(tickers, reviews, llm_reviews, llm_triggers)
+    full = res.full.drop(columns=[c for c in cols if c in res.full]).merge(
+        table, on="ticker", how="left"
+    )
+    cand = res.candidates.drop(columns=[c for c in cols if c in res.candidates]).merge(
+        table, on="ticker", how="left"
+    )
+    summary = dict(res.summary)
+    funnel = dict(summary.get("funnel") or {})
+    if len(cand):
+        funnel["qualitative_complete"] = int(cand["qualitative_complete"].fillna(False).sum())
+        funnel["qualitative_llm"] = int((cand["qualitative_status"] == qual_mod.STATUS_LLM).sum())
+    summary["funnel"] = funnel
+    status = cand.set_index("ticker")["qualitative_status"].to_dict() if len(cand) else {}
+    summary["top"] = [
+        {**it, "qualitative_status": status.get(it["ticker"], it.get("qualitative_status"))}
+        for it in summary.get("top") or []
+    ][:top_n]
+    return ScreenResult(
+        universe=res.universe,
+        full=full,
+        candidates=cand,
+        failures=res.failures,
+        gate_detail=res.gate_detail,
+        summary=summary,
+    )
+
+
 # --------------------------------------------------------------------------- 보유 종목 점검
 def read_holdings(path: Path) -> list[str]:
     """보유 내역 CSV — `ticker` 열만 필수 (그 밖 열은 무시). 6자리로 맞춘다."""
@@ -410,6 +453,10 @@ def holdings_review(holdings: list[str], res: ScreenResult) -> pd.DataFrame:
         triggers = f["sell_triggers"] if f is not None else ""
         if triggers:
             flags.append("사전 기록한 매도 조건 점검 (사용자 판단)")
+        qflags = f.get("qualitative_flags", "") if f is not None else ""
+        if isinstance(qflags, str) and qflags:
+            src = f.get("qualitative_source", "")
+            flags.append(f"정성 경고({src or '—'} 판정): {qflags}")
         rank = f["rank"] if f is not None else np.nan
         recs.append(
             {
@@ -532,16 +579,35 @@ def anvil_stage(ctx: RunContext) -> None:
         return
 
     res = screen(data, ctx.asof, cfg, reviews)
+    s = cfg.settings
+    held: list[str] = []
+    if s.paths.holdings and s.report.include_holdings_review:
+        held = read_holdings(cfg.path(s.paths.holdings))
+    names = res.universe.set_index("ticker")["name"].to_dict()
+    try:  # 근거 수집은 보조 단계 — 실패해도 스크리닝 결과는 남긴다
+        ev_info = evidence_mod.evidence_stage(ctx, res.candidates, names, held, data, reviews)
+        paths["evidence"] = ev_info["table"]
+    except Exception as exc:  # noqa: BLE001
+        log.exception("정성 근거 수집 실패 — 건너뜀")
+        ev_info = {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+    try:  # LLM 정성 판정도 보조 단계 — 실패하면 사용자 판정만으로 진행 (ADR-0009)
+        llm = llm_mod.run_stage(ctx, res.candidates, names, held, data, reviews)
+        llm_info = llm.info
+        if llm.reviews:
+            res = apply_llm_reviews(res, reviews, llm.reviews, llm.triggers, s.anvil.top_n)
+        if llm_info.get("table"):
+            paths["llm_judgments"] = llm_info["table"]
+    except Exception as exc:  # noqa: BLE001
+        log.exception("LLM 정성 판정 실패 — 건너뜀")
+        llm_info = {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+
     _write(res.candidates, CANDIDATE_COLUMNS, tables / TABLES["candidates"])
     _write(res.failures, FAILURE_COLUMNS, tables / TABLES["gate_failures"])
     _write(res.universe, UNIVERSE_COLUMNS, tables / TABLES["universe"])
     _write(res.full, metric_table_columns(res.full), tables / TABLES["metrics"])
 
     holdings_info: dict[str, Any] | None = None
-    s = cfg.settings
-    held: list[str] = []
     if s.paths.holdings and s.report.include_holdings_review:
-        held = read_holdings(cfg.path(s.paths.holdings))
         review = holdings_review(held, res)
         _write(review, HOLDINGS_COLUMNS, tables / TABLES["holdings_review"])
         paths["holdings_review"] = f"tables/{TABLES['holdings_review']}"
@@ -550,13 +616,6 @@ def anvil_stage(ctx: RunContext) -> None:
             "flagged": int((review["flags"] != "").sum()),
             "items": review[["ticker", "name", "gate_status", "flags"]].to_dict("records"),
         }
-    names = res.universe.set_index("ticker")["name"].to_dict()
-    try:  # 근거 수집은 보조 단계 — 실패해도 스크리닝 결과는 남긴다
-        ev_info = evidence_mod.evidence_stage(ctx, res.candidates, names, held, data, reviews)
-        paths["evidence"] = ev_info["table"]
-    except Exception as exc:  # noqa: BLE001
-        log.exception("정성 근거 수집 실패 — 건너뜀")
-        ev_info = {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
     ctx.artifacts["anvil"] = _jsonable(
         {
             **base,
@@ -564,5 +623,6 @@ def anvil_stage(ctx: RunContext) -> None:
             **res.summary,
             "holdings_review": holdings_info,
             "evidence": ev_info,
+            "llm_judge": llm_info,
         }
     )

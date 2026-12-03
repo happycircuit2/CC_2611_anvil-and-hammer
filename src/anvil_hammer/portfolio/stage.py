@@ -85,7 +85,11 @@ def proposal_frame(
             x
             for x in (
                 p.binding,
-                "정성 검토 미완료 — 비중 감액" if p.haircut else "",
+                (
+                    "LLM 판정(사람 미검토) — 비중 감액"
+                    if p.haircut and p.qualitative_status == "LLM 판정"
+                    else ("정성 검토 미완료 — 비중 감액" if p.haircut else "")
+                ),
                 "회전율 억제로 유지" if p.retained else "",
             )
             if x

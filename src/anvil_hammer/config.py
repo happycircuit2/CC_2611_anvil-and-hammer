@@ -58,7 +58,40 @@ class AnvilConfig(_Strict):
     per_sector_cap: float = Field(0.30, gt=0, le=1)
     min_holdings: int = Field(8, ge=1)
     unreviewed_qualitative_haircut: float = Field(0.5, ge=0, le=1)
+    #: (ADR-0009) 판정 필드를 LLM 이 채운 종목(사람 미검토)의 비중 감액률
+    llm_qualitative_haircut: float = Field(0.25, ge=0, le=1)
     valuation: ValuationConfig = ValuationConfig()
+
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+class LlmJudgeConfig(_Strict):
+    """(ADR-0009) 모루 정성 판정을 Claude API 로 채운다 — 사용자가 기입한 판정이 항상 우선한다.
+
+    결과는 `data/cache/qualitative_llm/` 에 (종목, 근거 사업보고서 접수번호, 이후 주요 공시, 프롬프트·모델) 단위로
+    저장하고 다시 쓴다. 같은 캐시 → 같은 보고서. 키가 없거나 SDK 가 없으면 건너뛰고 '정성 검토 미완료'로 둔다.
+    """
+
+    enabled: bool = False
+    model: str = "claude-opus-5-5"
+    effort: Effort = "high"
+    fallbacks: bool = True  # 안전 분류기 거절 시 서버 측 대체 모델 (server-side-fallback 베타)
+    #: 키를 읽을 환경변수 — 앞에서부터 처음 설정된 것을 쓴다 (클라우드 환경에 CLAUDE_API_KEY 로 등록한 경우 포함)
+    api_key_envs: list[str] = Field(
+        default_factory=lambda: ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"], min_length=1
+    )
+    max_companies: int = Field(40, ge=0)  # 한 번 실행에서 새로 판정(호출)할 최대 종목 수
+    main_section_chars: int = Field(
+        60_000, ge=1_000
+    )  # '사업의 내용' 길이 상한 (넘으면 앞부분, 기록)
+    other_section_chars: int = Field(15_000, ge=500)  # 그 밖의 장 길이 상한
+    max_output_tokens: int = Field(32_000, ge=1_024)
+    timeout_sec: float = Field(900.0, gt=0)
+    workers: int = Field(2, ge=1, le=8)
+    #: 비용 추정용 단가 (USD / 백만 토큰) — 발간 시 공식 가격으로 확인
+    input_usd_per_mtok: float = Field(4.0, ge=0)
+    output_usd_per_mtok: float = Field(20.0, ge=0)
 
 
 class HammerConfig(_Strict):
@@ -155,6 +188,7 @@ class Settings(_Strict):
     report: ReportConfig = ReportConfig()
     paths: PathsConfig = PathsConfig()
     fetch: FetchConfig = FetchConfig()
+    llm_judge: LlmJudgeConfig = LlmJudgeConfig()
     api_keys_env: dict[str, str] = {
         "dart": "DART_API_KEY",
         "ecos": "ECOS_API_KEY",

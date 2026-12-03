@@ -63,10 +63,21 @@ flowchart LR
 
 ## 2. 정성 체크리스트 작성 흐름 (모루, §4.6)
 
+2026-12-03 부터 판정은 **사용자 → LLM** 순서다 ([ADR-0009](adr/0009-llm-qualitative-judge.md)). 사용자 파일이 있으면 항상 그 값이 이기고,
+빈 칸만 LLM(Claude API)이 사업보고서 원문을 읽고 채운다. 키(`ANTHROPIC_API_KEY` 또는 `CLAUDE_API_KEY`)가 없으면 아래 수동 흐름 그대로다.
+
 ```mermaid
 flowchart LR
-  P[PDF 후보 표] --> T["qualitative/_template.yaml<br/>→ {ticker}.yaml 복사"]
-  T --> W["판정 필드 직접 기입<br/>(코드가 자동 기입하지 않음)"]
+  P[PDF 후보 표] --> U{"qualitative/{ticker}.yaml<br/>완료?"}
+  U -- 예 --> D["상태 '완료' (감액 없음)"]
+  U -- 아니오 --> L["LLM 판정<br/>(원문 인용, 캐시)"]
+  L --> C{"모든 칸 판정?"}
+  C -- 예 --> M["'LLM 판정(사람 미검토)'<br/>비중 25% 감액"]
+  C -- 아니오 --> N["'정성 검토 미완료'<br/>비중 50% 감액"]
+  M --> V["§9 'LLM 판정 확인 권장'<br/>qualitative_llm/{ticker}.yaml 검토"]
+  V -- 동의 --> T
+  N --> T["qualitative/{ticker}.yaml 로 복사·수정"]
+  T --> W["판정 필드 확인·기입"]
   W --> R["run 재실행"]
   R --> S{"sell_triggers 발동?"}
   S -- 예 --> X["후보에서 제외 (정성 매도 조건)"]
@@ -81,6 +92,19 @@ flowchart LR
    (기본 50%) 만큼 비중이 줄지만 후보에서 빠지지는 않는다.
 5. 파일에는 개인 판단이 담긴다. 저장소 공개 범위를 확인하고, 필요하면 `qualitative/` 를 별도 보관한다.
 6. 분기 재심사 호(4·6·9·12월)에는 `reviewed_at` 이 오래된 파일부터 갱신한다.
+
+### 2.1 LLM 판정 확인 (선택, 키가 있을 때)
+
+1. 보고서 §9 "LLM 판정 확인 권장" 표에서 비중이 큰 종목부터 `output/YYYY-MM/qualitative_llm/{ticker}.yaml` 을 연다.
+   판정마다 근거(rationale)와 원문 인용이 주석으로 붙어 있다. 인용 확인에 실패한 칸은 null(판단 불가)이다.
+2. 동의하면 파일을 `qualitative/{ticker}.yaml` 로 복사하고(필요하면 고쳐서) 다시 실행 → 상태 "완료", 감액 해제.
+3. 주석의 "제안" 매도 조건은 기록되지 않은 제안이다. `qualitative/` 의 `sell_triggers` 에 옮겨 적으면 **발동으로 보아 배분에서 빠지므로**
+   (ADR-0005) 실제로 조건이 충족됐을 때만 옮긴다.
+4. 판정은 `data/cache/qualitative_llm/` 에 저장돼 같은 사업보고서·같은 이후 공시면 다시 부르지 않는다(결정성). 이 캐시도
+   `scripts/archive.sh push` 로 보관한다. 판정을 새로 받고 싶으면 그 종목 폴더만 지운다.
+5. 비용·실패: snapshot 의 `artifacts.anvil.llm_judge` — `est_cost_usd`(판정 기록 기준 추정), `failures`(종목별 사유), `downgraded`(인용 강등 수).
+   키 없음·SDK 미설치(`pip install -e ".[llm]"`)·DART 한도·거절은 종목별로 기록되고 보고서는 사용자 판정만으로 나온다.
+   끄려면 `config/settings.yaml` 의 `llm_judge.enabled: false`.
 
 ## 3. 가설 카드 작성 흐름 (망치, §5.5)
 

@@ -282,7 +282,9 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         "pdict": {
             "margin_badge": f"{st.anvil.valuation.margin_of_safety_badge:.0%}",
             "haircut": f"{st.anvil.unreviewed_qualitative_haircut:.0%}",
+            "llm_haircut": f"{st.anvil.llm_qualitative_haircut:.0%}",
         },
+        "llm_judge": an.get("llm_judge") or {},
         "caps": {
             "stock": st.anvil.per_stock_cap,
             "sector": st.anvil.per_sector_cap,
@@ -305,7 +307,11 @@ def _params(cfg: Any) -> list[tuple[str, str]]:
             "모루 상위 N · 종목 상한 · 업종 상한 · 최소 종목",
             f"{a.top_n} · {a.per_stock_cap:.0%} · {a.per_sector_cap:.0%} · {a.min_holdings}",
         ),
-        ("정성 검토 미완료 감액률", f"{a.unreviewed_qualitative_haircut:.0%}"),
+        (
+            "정성 감액률 (미검토 · LLM 판정) · LLM 판정 모델",
+            f"{a.unreviewed_qualitative_haircut:.0%} · {a.llm_qualitative_haircut:.0%} · "
+            + (f"{s.llm_judge.model} ({s.llm_judge.effort})" if s.llm_judge.enabled else "미사용"),
+        ),
         (
             "내재가치: 주식 위험 프리미엄 · 할인율 하한 · 성장 상한 · 영구 성장",
             f"{a.valuation.equity_premium:.1%} · {a.valuation.r_floor:.1%} · {a.valuation.g_cap:.1%} · {a.valuation.g_term:.1%}",
