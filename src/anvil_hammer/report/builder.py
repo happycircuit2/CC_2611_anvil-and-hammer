@@ -198,6 +198,10 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
     drafts_auto = list(hm.get("drafts") or [])
     policy = inp.table("policy")
     policy_groups = review.group_policy(policy)
+    llm_policy = {p["key"]: p.get("llm_judgment") for p in hm.get("policy") or []}
+    for g in policy_groups:
+        g["llm"] = llm_policy.get(g.get("key"))
+    hammer_llm = hm.get("hammer_llm") or {}
     proximity = st.report.stop_proximity
     s8 = review.section8(
         inp.table("holdings_review"),
@@ -216,6 +220,7 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
         drafts_auto=drafts_auto,
         policy_groups=policy_groups,
         states=review.active_states(theses, proximity),
+        llm_theses=[t for t in theses if t.get("source") == "llm"],
     )
 
     fetch_ds = (inp.fetch.get("datasets") or {}) if inp.fetch else {}
@@ -285,6 +290,11 @@ def build_context(inp: Inputs, out: Path) -> dict[str, Any]:
             "llm_haircut": f"{st.anvil.llm_qualitative_haircut:.0%}",
         },
         "llm_judge": an.get("llm_judge") or {},
+        "hammer_llm": hammer_llm,
+        "llm_sources": list(hammer_llm.get("sources") or [])[:40],
+        "closed_llm": [
+            t for t in theses if t.get("source") == "llm" and t["card_status"] == "closed"
+        ],
         "caps": {
             "stock": st.anvil.per_stock_cap,
             "sector": st.anvil.per_sector_cap,
@@ -311,6 +321,20 @@ def _params(cfg: Any) -> list[tuple[str, str]]:
             "정성 감액률 (미검토 · LLM 판정) · LLM 판정 모델",
             f"{a.unreviewed_qualitative_haircut:.0%} · {a.llm_qualitative_haircut:.0%} · "
             + (f"{s.llm_judge.model} ({s.llm_judge.effort})" if s.llm_judge.enabled else "미사용"),
+        ),
+        (
+            "망치 LLM 가설 · 웹 검색 · 한 호 새 가설 상한",
+            (
+                f"{s.hammer_llm.model} ({s.hammer_llm.effort}) · "
+                + (
+                    f"사용 (최대 {s.hammer_llm.max_searches}회)"
+                    if s.hammer_llm.web_search
+                    else "미사용"
+                )
+                + f" · {s.hammer_llm.max_new_theses}개"
+            )
+            if s.hammer_llm.enabled
+            else "미사용",
         ),
         (
             "내재가치: 주식 위험 프리미엄 · 할인율 하한 · 성장 상한 · 영구 성장",

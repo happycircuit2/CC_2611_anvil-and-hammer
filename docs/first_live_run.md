@@ -38,7 +38,7 @@ ruff check . && ruff format --check .
 | `FRED_API_KEY` | 미국 지표 5개 | 없으면 공개 CSV 로 대체(빈티지 아님) |
 | `KRX_API_KEY` | KRX Open API | **서비스별 이용신청 승인** 필요 (파생상품지수 포함) |
 | `KRX_ID`, `KRX_PW` | pykrx 로그인 (외국인·개인 수급, KOSPI PER/PBR) | 없으면 4개 지표 결측 |
-| `ANTHROPIC_API_KEY` 또는 `CLAUDE_API_KEY` | (선택) 모루 LLM 정성 판정 (`.[llm]`) | 없으면 사용자 판정만. 사용료 발생 (ADR-0009) |
+| `ANTHROPIC_API_KEY` 또는 `CLAUDE_API_KEY` | (선택) 모루 LLM 정성 판정·망치 LLM 가설(웹 검색) (`.[llm]`) | 없으면 사용자 판정·카드만. 사용료 발생 (ADR-0009·0010) |
 
 ```bash
 python - <<'EOF'

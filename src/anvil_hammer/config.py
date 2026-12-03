@@ -94,6 +94,35 @@ class LlmJudgeConfig(_Strict):
     output_usd_per_mtok: float = Field(20.0, ge=0)
 
 
+class HammerLlmConfig(_Strict):
+    """(ADR-0010) 망치 가설 카드를 LLM 이 작성·관리한다 — 사용자 카드(theses/)가 항상 우선한다.
+
+    매 호 ① 웹 검색 조사(출처 메모) → ② 정해진 형식의 판정(새 가설·기존 LLM 가설 유지/종료·정책 질문 답).
+    코드가 판정을 검증하고(지표·테마·규칙 문법·가격 순서·사용자 카드와 테마 충돌), 통과한 카드만
+    `data/cache/hammer_llm/ledger/{asof}.yaml` 장부에 남긴다. 사이징은 사용자 카드와 같은 규칙 (사용자 결정).
+    """
+
+    enabled: bool = False
+    model: str = "claude-opus-5-5"
+    effort: Effort = "high"
+    fallbacks: bool = True
+    api_key_envs: list[str] = Field(
+        default_factory=lambda: ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"], min_length=1
+    )
+    web_search: bool = True  # 조사 단계에서 웹 검색 허용 (사용자 결정 2026-12-03)
+    web_search_tool: str = "web_search_20260209"
+    max_searches: int = Field(15, ge=1, le=50)  # 조사 1회 검색 상한 (max_uses)
+    max_continuations: int = Field(5, ge=0, le=20)  # pause_turn 이어받기 상한
+    max_new_theses: int = Field(3, ge=0, le=10)  # 한 호에 새로 열 수 있는 LLM 가설 수
+    research_max_tokens: int = Field(16_000, ge=1_024)
+    decision_max_tokens: int = Field(32_000, ge=1_024)
+    timeout_sec: float = Field(900.0, gt=0)
+    #: 비용 추정용 단가 — 발간 시 공식 가격으로 확인
+    input_usd_per_mtok: float = Field(4.0, ge=0)
+    output_usd_per_mtok: float = Field(20.0, ge=0)
+    search_usd_per_1k: float = Field(10.0, ge=0)
+
+
 class HammerConfig(_Strict):
     enabled: bool = True
     zscore_window_years: int = Field(10, ge=1)
@@ -189,6 +218,7 @@ class Settings(_Strict):
     paths: PathsConfig = PathsConfig()
     fetch: FetchConfig = FetchConfig()
     llm_judge: LlmJudgeConfig = LlmJudgeConfig()
+    hammer_llm: HammerLlmConfig = HammerLlmConfig()
     api_keys_env: dict[str, str] = {
         "dart": "DART_API_KEY",
         "ecos": "ECOS_API_KEY",

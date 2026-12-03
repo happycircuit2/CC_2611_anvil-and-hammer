@@ -92,6 +92,24 @@ llm_judge:                        # 모루 정성 판정을 Claude API 로 (사�
   input_usd_per_mtok: 4.0         # 비용 추정용 단가 — 발간 시 공식 가격 확인
   output_usd_per_mtok: 20.0
 
+hammer_llm:                       # 망치 가설 카드를 LLM 이 작성·관리 (사양서 §5.5, ADR-0010) — 사용자 카드가 우선
+  enabled: true
+  model: claude-opus-5-5
+  effort: high
+  fallbacks: true
+  api_key_envs: [ANTHROPIC_API_KEY, CLAUDE_API_KEY]
+  web_search: true                # 조사 단계 웹 검색 (출처 메모). false 면 보고서 데이터만으로 판정
+  web_search_tool: web_search_20260209
+  max_searches: 15                # 조사 1회 검색 상한
+  max_continuations: 5
+  max_new_theses: 3               # 한 호에 새로 여는 LLM 가설 상한
+  research_max_tokens: 16000
+  decision_max_tokens: 32000
+  timeout_sec: 900
+  input_usd_per_mtok: 4.0         # 비용 추정용 단가 — 발간 시 공식 가격 확인
+  output_usd_per_mtok: 20.0
+  search_usd_per_1k: 10.0         # 웹 검색 1,000회당
+
 api_keys_env: { dart: DART_API_KEY, ecos: ECOS_API_KEY, fred: FRED_API_KEY, krx: KRX_API_KEY }
 
 calendar:                         # 매년 확인해 갱신 (사양서 §8.3)

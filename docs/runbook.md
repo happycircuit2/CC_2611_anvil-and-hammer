@@ -118,6 +118,20 @@ flowchart LR
 5. 매월: `review_log` 에 점검 기록을 남기고 반증 조건·손절선 도달 여부를 확인한다. 끝난 가설은 `status: closed`.
 6. 보유 내역 연결: `holdings.csv` 의 `thesis_id` 열 ([`holdings.md`](holdings.md)).
 
+### 3.1 LLM 가설 확인 (선택, 키가 있을 때 — [ADR-0010](adr/0010-llm-hammer-theses.md))
+
+2026-12-03 부터 사용자 카드가 없는 테마는 LLM 이 웹 검색 조사 → 판정으로 가설을 열고·유지하고·닫는다(사용자 카드와 같은 사이징 규칙).
+
+1. 보고서 §9 "LLM 가설 확인 권장" 표와 §3 카드(근거·출처)를 본다. 조사 메모는 `output/YYYY-MM/hammer/llm/research.md`,
+   판정 원문·버린 가설 사유는 `hammer/llm/decision.json`.
+2. 동의하면 `hammer/llm/theses/L-*.yaml` 을 `theses/` 로 복사하고 id 를 `H-YYYY-MM-NN` 으로 바꾼다 → 사용자 카드가 되고,
+   그 테마의 LLM 가설은 다음 실행에서 "사용자 카드 우선"으로 닫힌다. 동의하지 않으면 같은 테마에 사용자 카드(`status: active`, 비중 0 을 원하면 `conviction: 0`)를 두면 된다.
+3. LLM 가설의 목표·손절·반증 조건은 열린 뒤 바뀌지 않는다. 반증·손절·기간 초과·목표 도달이면 코드가 자동 종료한다.
+4. 장부(`data/cache/hammer_llm/ledger/`)와 응답 캐시(`data/cache/hammer_llm/{asof}/`)는 다음 호가 이어 읽으므로 반드시
+   `scripts/archive.sh push` 로 보관한다. 장부를 잃으면 열린 LLM 가설이 끊긴다(다음 호에 새로 판정).
+5. 비용·실패: snapshot 의 `artifacts.hammer.hammer_llm` — `est_cost_usd`, `web_searches`, `failure`. 키가 없으면 직전 장부만 이어 쓴다.
+   끄려면 `config/settings.yaml` 의 `hammer_llm.enabled: false`(사용자 카드만), 웹 검색만 끄려면 `web_search: false`.
+
 ## 4. 수시 점검 플래시
 
 ```bash
@@ -249,7 +263,7 @@ bash scripts/archive.sh push "2027-01호 (asof 2026-12-30)"   # 실행 후: data
 | 일정 (cron, `CRON_TZ=Asia/Seoul`) | 매월 첫 영업일을 cron 만으로 알 수 없으므로 매월 **2·3·4일 09:00** 에 시도하고, 이미 이번 달 산출물(`output/YYYY-MM/report.pdf`)이 있으면 건너뛴다: `CRON_TZ=Asia/Seoul 0 9 2-4 * *`. 09시인 이유: KRX 당일 자료는 다음 날 08시 이후 제공 |
 | 기준일 계산 | 전월 마지막 거래일 — 직접 계산하지 말고 `utils.dates` 의 거래일 규칙을 쓰거나, 휴장일 목록을 확인해 `--asof` 로 넘긴다 |
 | 실행 내용 | ① 환경변수 6개 확인 → ② `fetch --asof …` → ③ `run --asof …` (4·6·9·12월호는 자동 전면 재심사) |
-| 정성·가설 | 자동화하지 않는다 — 사용자가 §2·§3 을 발간 전 갱신. 예약 실행은 미완료 정성을 "감액 표시"로 처리하므로 안전하다 |
+| 정성·가설 | 사용자 입력은 자동화하지 않는다 — 사용자가 §2·§3 을 발간 전 갱신. 키가 있으면 빈칸은 LLM 이 채운다(정성 ADR-0009, 가설 ADR-0010). 실행 후 `data/cache` 를 보관 저장소로 push 해야 다음 호가 LLM 가설 장부를 이어 읽는다 |
 | 실패 시 알림 | 종료 코드 ≠ 0 이면 사용자에게 알림(푸시·이메일)과 `artifacts.fetch` 요약(키·URL 제외)을 보낸다. 2회 연속 실패하면 재시도를 멈춘다 |
 | 산출물 보관 | PR 을 만들지 않는다. §6.2 보관 위치로 `output/YYYY-MM/` 복사 (또는 사용자가 내려받을 수 있게 세션에 남기고 알림) |
 | DART 한도 | 정기 호는 한도 안이라 문제없다. 백테스트(`--prepare`)는 정기 실행에 넣지 않는다 |

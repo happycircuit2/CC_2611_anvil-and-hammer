@@ -46,6 +46,8 @@ Contracts that later phases build on (change only with justification in the PR):
 
 - P8 (ADR-0009): 모루 정성 판정을 Claude API 로 (`anvil/llm_judge.py`, DART 원문 `data/dart_document.py`, `settings.llm_judge`, extra `.[llm]`, key `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY`, first set wins). 사용자 `qualitative/*.yaml` 이 항상 우선(`qualitative.merge_review`), LLM 판정은 상태 "LLM 판정"·감액 `llm_qualitative_haircut` 25%, 부정 판정은 경고만, LLM 제안 매도 조건은 `llm_sell_triggers` 로만(사용자 `sell_triggers` 는 배분 제외 규칙). 결정성은 `data/cache/qualitative_llm/` 판정 캐시로 확보; 백테스트에는 쓰지 않는다. 테스트는 가짜 클라이언트(`llm_judge.CLIENT_FACTORY`).
 
+- P9 (ADR-0010): 망치 가설 카드도 LLM 이 작성·유지·종료 (`hammer/llm_theses.py`, `settings.hammer_llm`, 공통 클라이언트 `llm.py`). 두 번 호출: 웹 검색 조사(출처 표시) → 구조화 판정(도구 없음; citation 과 구조화 출력은 함께 못 씀). 사용자 active 카드가 있는 테마에는 열지 않음(나중에 생기면 닫음), `entry_ref` 는 코드가 현재값으로, 열린 뒤 목표·손절·반증 불변, 철수 조건은 코드가 자동 종료. 사이징은 사용자 카드와 같은 규칙. 장부 `data/cache/hammer_llm/ledger/{asof}.yaml`(이전 asof 최신을 이어 읽음)·응답 캐시 `data/cache/hammer_llm/{asof}/`; 플래시는 호출·장부 쓰기 없음. 산출물 `hammer/llm/`, `hammer_status.source`, `artifacts.hammer.hammer_llm`·`theses[].source/llm`·`policy[].llm_judgment`. 테스트 `llm_theses.CLIENT_FACTORY`.
+
 Dates: `asof` is the last trading day of the previous month; the issue month is asof+1 month (`utils/dates.issue_month`). Full Anvil re-screen happens when the issue month is in `full_rescreen_months` (4, 6, 9, 12) or `--full-rescreen` is passed.
 
 ## Rules specific to this repo
