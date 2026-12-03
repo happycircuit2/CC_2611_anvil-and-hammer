@@ -6,6 +6,7 @@
 | 한국은행 ECOS | 기준금리, 국고채, 환율, 경상수지, 외환보유고, 수출, 가계신용, M2, CPI | `ECOS_API_KEY` | URL 경로 | ecos.bok.or.kr/api → 인증키 신청 |
 | FRED | 미 금리, 달러지수, CPI, WTI, 구리 | `FRED_API_KEY` | 쿼리 `api_key` | fred.stlouisfed.org → My Account → API Keys |
 | KRX Open API | 종목·시세·시가총액, ETF/ETN 일별 정보, 지수 | `KRX_API_KEY` | 헤더 `AUTH_KEY` | openapi.krx.co.kr → 인증키 발급 후 **서비스별 이용신청** |
+| Anthropic Claude API | (선택) 모루 정성 판정 — 원천 데이터가 아니라 판정 도구 (ADR-0009) | `ANTHROPIC_API_KEY` (또는 `CLAUDE_API_KEY`) | SDK (`.[llm]`) | console.anthropic.com → API Keys |
 | FDR KRX 캐시 | KRX 대체 (일자별 시세·종목 설명) | — | — | 키 불필요 |
 | pykrx | KRX 대체, 투자자별 매매·지수 PER/PBR | (`KRX_ID`/`KRX_PW`, pykrx 가 직접 읽음) | — | `pip install -e .[sources]` |
 | FinanceDataReader | KOSPI 지수 이력 대체 | — | — | `pip install -e .[sources]` |
@@ -72,6 +73,7 @@ Open API 에 **없는 것**: 업종, 투자자별 매매(외국인·개인), 지
 | `list.json` (`pblntf_ty=B`, `I`) | 주요사항보고·거래소공시 검색 (corp_code 없이 월 단위 창) |
 | `tsstkAqDecsn.json` | 자기주식 취득 결정 (주식수·금액) |
 | `piicDecsn.json` | 유상증자 결정 (신주 수·자금조달액) |
+| `document.xml?rcept_no=` | 공시서류원본파일 ZIP — 사업보고서 본문 XML(`SECTION-1/2/3`·`TITLE`)에서 7개 장만 텍스트로 바꿔 LLM 정성 판정 입력으로 (`data/dart_document.py`, ADR-0009). 판정 대상 종목당 1회, raw `document_{접수번호}.zip`, 판정 캐시가 맞으면 받지 않는다 |
 
 - `rcept_no` 앞 8자리 = 접수일(`rcept_dt`). 비교기 값도 그 보고서 접수일로 행을 만든다.
 - 상태 `013`(자료 없음)은 정상, `010/011/012/020/901` 은 즉시 중단(`DartFatal`).

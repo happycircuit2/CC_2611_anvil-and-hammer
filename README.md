@@ -21,6 +21,7 @@ pip install -e ".[dev,report]"
 | `report` | WeasyPrint — PDF 렌더링 (필수: 보고서 단계) |
 | `sources` | pykrx·FinanceDataReader — KRX 대체 원천, 투자자별 수급 (선택) |
 | `dev` | pytest·ruff |
+| `llm` | anthropic SDK — 모루 LLM 정성 판정 (선택, `ANTHROPIC_API_KEY` 또는 `CLAUDE_API_KEY`) |
 
 **시스템 패키지 (PDF)** — Pango·HarfBuzz 와 한글 폰트가 필요하다. 한글 글리프가 없으면 두부 문자 PDF 를 만드는 대신 **실패**한다.
 
@@ -45,6 +46,7 @@ bash scripts/cloud_setup.sh     # 저장소 상위 폴더에서 실행 — 멱�
 | `FRED_API_KEY` | 미국 매크로 (없으면 공개 CSV 로 대체) |
 | `KRX_API_KEY` | KRX Open API (서비스별 이용신청 필요) |
 | `KRX_ID`, `KRX_PW` | pykrx 로그인 — 투자자별 수급·KOSPI PER/PBR (없으면 해당 지표 결측) |
+| `ANTHROPIC_API_KEY` (또는 `CLAUDE_API_KEY`) | (선택) 모루 정성 판정을 Claude API 로 — `.[llm]` 필요. 없으면 사용자 판정만 ([ADR-0009](docs/adr/0009-llm-qualitative-judge.md)) |
 
 원천별 상세·대체 경로: [`docs/data_sources.md`](docs/data_sources.md).
 

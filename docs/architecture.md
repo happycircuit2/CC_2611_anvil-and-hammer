@@ -93,5 +93,5 @@ output/{YYYY-MM}/report.pdf, tables/*.csv, charts/*.png, snapshot.json
 ## 7. 커지면 다시 볼 것
 
 - KRX 접근 정책 변화 → 원천 우선순위 조정 (`FallbackChain` 순서만 바꾸면 됨)
-- 정성 검토 LLM 요약 모듈(§4.6 선택)을 붙일 때 키 관리·비용 한도
+- LLM 정성 판정(§4.6, [ADR-0009](adr/0009-llm-qualitative-judge.md)) — 호출 상한(`max_companies`)·비용 추적은 있고 월 예산 한도는 없음. 비용이 커지면 예산 상한 추가
 - 보고서 수가 쌓이면 가설 성적표용 별도 저장(현재는 `snapshot.json` 누적)

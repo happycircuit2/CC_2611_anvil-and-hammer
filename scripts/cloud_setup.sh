@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 클라우드 세션(Debian/Ubuntu 컨테이너)용 setup script 초안 — 새 컨테이너에서 한 번 실행한다.
 # - 시스템 패키지: WeasyPrint 용 Pango/HarfBuzz, 한글 폰트(Noto CJK)
-# - 파이썬 의존성: pip install -e ".[dev,report]"  (실데이터 수집 어댑터까지 쓰려면 ".[dev,report,sources]")
+# - 파이썬 의존성: pip install -e ".[dev,report]"  (실데이터 수집 어댑터까지 쓰려면 ".[dev,report,sources]",
+#   모루 LLM 정성 판정까지 쓰려면 ".[dev,report,sources,llm]" — ANVIL_EXTRAS 로 지정)
 # 저장소 체크아웃이 없으면 아무것도 하지 않고 성공 종료한다. 비밀값(API 키)은 다루지 않는다.
 # 멱등: 여러 번 실행해도 안전하다. 저장소 상위 디렉터리에서 실행하는 것을 전제로 한다.
 set -euo pipefail

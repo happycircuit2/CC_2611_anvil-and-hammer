@@ -1,4 +1,4 @@
-# 구현 계획 (P0 ~ P7)
+# 구현 계획 (P0 ~ P8)
 
 기준 사양: [`docs/spec.md`](spec.md). 설계 요약: [`docs/architecture.md`](architecture.md). 결정 기록: [`docs/adr/`](adr/).
 
@@ -13,6 +13,7 @@ flowchart LR
   P4 --> P6[P6 검증·백테스트]
   P5 --> P7[P7 운영·문서]
   P6 --> P7
+  P7 --> P8[P8 LLM 정성 판정]
 ```
 
 ## 단계별 모델 · 추론 수준 · 스킬 · 슬래시 커맨드
@@ -27,6 +28,7 @@ flowchart LR
 | **P5 보강** | 정성 근거 자동 수집, 보유 점검, 플래시 리포트 (§4.6, §8.3) | Sonnet / medium | `engineering:code-review` | `/simplify`, `/code-review medium` | ✅ 완료 ([ADR-0006](adr/0006-p5-enhancements.md)) |
 | **P6 검증** | 테스트 보강, 모루 분위 백테스트, 국면 판정 사후 검증 (§10) | Opus / high | `data:statistical-analysis`, `engineering:testing-strategy` | `/code-review high` | ✅ 완료 ([ADR-0007](adr/0007-p6-validation.md), [`backtest.md`](backtest.md), [`validation_matrix.md`](validation_matrix.md); 실데이터 실행은 프로젝트 종료 후) |
 | **P7 운영·문서** | README·런북, 환경 setup script, 월간 정기 실행 | Haiku / low | `engineering:documentation`, `engineering:deploy-checklist` | `/loop` 또는 예약 작업, `/compact` | ✅ 완료 ([ADR-0008](adr/0008-p7-operations.md), [`runbook.md`](runbook.md), [`first_live_run.md`](first_live_run.md), `scripts/cloud_setup.sh`; 정기 실행은 제안만 — 첫 실데이터 실행 확인 후 사용자 결정) |
+| **P8 LLM 정성 판정** | 모루 정성 판정을 Claude API 로 (사용자 판정 우선, LLM 판정 25% 감액, 부정 판정은 경고만) — §4.6 개정 | Opus / high | `claude-api`, `engineering:architecture`, `engineering:testing-strategy` | `/code-review high` | 🔶 PR 검토 중 ([ADR-0009](adr/0009-llm-qualitative-judge.md); 실제 호출은 `ANTHROPIC_API_KEY` 등록 후 첫 실행에서 확인) |
 
 ## 위임 규칙 (하위 세션 공통)
 
@@ -34,7 +36,7 @@ flowchart LR
 2. **계약을 깨지 않는다.** `src/anvil_hammer/data/base.py`·`schemas.py`·`config.py`·`pipeline.py` 의 공개 인터페이스를 바꿔야 하면 PR 본문에 이유를 적는다.
 3. **단계 연결.** 구현이 끝난 단계는 `pipeline.STAGES` 의 `_todo(...)` 항목을 실제 함수로 바꾼다.
 4. **네트워크 없는 테스트.** 기본 `pytest` 는 외부 API 없이 통과해야 한다. 녹화한 응답은 `tests/fixtures/` 에 두고, 실제 호출 테스트는 `@pytest.mark.network` 로 분리한다.
-5. **비밀 값 금지.** API 키는 환경변수(`DART_API_KEY`, `ECOS_API_KEY`, `FRED_API_KEY`, `KRX_API_KEY`)로만 읽고, 로그·예외·raw 저장 파일 이름에 키가 섞이지 않게 한다.
+5. **비밀 값 금지.** API 키는 환경변수(`DART_API_KEY`, `ECOS_API_KEY`, `FRED_API_KEY`, `KRX_API_KEY`, `ANTHROPIC_API_KEY`/`CLAUDE_API_KEY`)로만 읽고, 로그·예외·raw 저장 파일 이름에 키가 섞이지 않게 한다.
 6. **재현성.** 난수 금지, 정렬은 `kind="mergesort"`, 산출물은 키 정렬.
 7. **마무리.** 지정 스킬을 쓰고 지정 슬래시 커맨드(리뷰)를 실행한 뒤, 이 표의 상태를 갱신한다.
 
@@ -46,3 +48,4 @@ flowchart LR
 - **P3** 고정 스냅샷으로 `hammer_status.csv` 생성, 사이징 한도·R<1·단계 2 규칙 테스트, 반증 규칙 파서 테스트.
 - **P4** `run --asof` 한 번으로 PDF 생성, 필수 섹션·고지문·기준일/출처 표기, 동일 입력 → 동일 PDF(바이트 또는 텍스트 비교).
 - **P5~P7** 사양서 §10.4 수용 기준 전체 충족, 운영 문서.
+- **P8** 키 없이 기본 테스트 통과(가짜 응답), 키가 없으면 사용자 판정만으로 이전과 같은 보고서, 같은 캐시 → 같은 산출물, 사용자 판정이 항상 우선.

@@ -9,6 +9,7 @@
 3. 모루 = 100% − 현금 − 망치.
 4. 모루 후보 = 관문 통과(`anvil_candidates.csv`) ∩ 안전마진 ≥ 0 ∩ 정성 매도 조건 미발동.
    정성 검토 미완료는 원점수 비중을 `unreviewed_qualitative_haircut` 만큼 감액한다 (제외가 아님).
+   사람이 검토하지 않은 LLM 판정은 `llm_qualitative_haircut` 만큼 감액한다 (ADR-0009).
    편입 대상 = (순위 ≤ top_n) ∪ (직전 호 보유 중이고 순위 ≤ top_n × 1.5 인 후보 — 회전율 억제, §6.2),
    8종목에 못 미치면 순위 순으로 더 채운다.
 5. 비중 ∝ AnvilScore × (1 + 안전마진) × (미완료면 1 − 감액률). 종목당·업종당 상한은 **포트폴리오 전체 대비**이며
@@ -169,10 +170,14 @@ def anvil_candidates(
         if why:
             excluded.append({"ticker": t, "name": nm, "reason": why})
             continue
-        done = bool(getattr(r, "qualitative_complete", False)) and (
-            str(getattr(r, "qualitative_status", "")) == "완료"
-        )
-        factor = 1.0 if done else 1.0 - a.unreviewed_qualitative_haircut
+        status = str(getattr(r, "qualitative_status", ""))
+        done = bool(getattr(r, "qualitative_complete", False)) and status == "완료"
+        if done:
+            factor = 1.0
+        elif status == "LLM 판정":  # 사람 미검토 LLM 판정 — 감액을 줄인다 (ADR-0009)
+            factor = 1.0 - a.llm_qualitative_haircut
+        else:
+            factor = 1.0 - a.unreviewed_qualitative_haircut
         rank = _num(getattr(r, "rank", None))
         eligible.append(
             Position(

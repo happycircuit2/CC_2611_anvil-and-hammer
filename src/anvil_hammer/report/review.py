@@ -195,10 +195,24 @@ def section9(
     for r in score_rows:
         if r.get("qualitative_complete") in (True, "True"):
             continue
-        pool[r["ticker"]] = {"ticker": r["ticker"], "name": r.get("name"), "rank": r.get("rank")}
+        pool[r["ticker"]] = {
+            "ticker": r["ticker"],
+            "name": r.get("name"),
+            "rank": r.get("rank"),
+            # LLM 이 판정했지만 일부 항목이 판단 불가라 미완료인 경우 — 판정 파일도 함께 안내
+            "llm": f"qualitative_llm/{r['ticker']}.yaml"
+            if r.get("qualitative_source") in ("LLM", "사용자+LLM")
+            else None,
+        }
     for p in positions:
-        if p.get("haircut") and p["id"] not in pool:
-            pool[p["id"]] = {"ticker": p["id"], "name": p.get("name"), "rank": p.get("rank")}
+        # LLM 판정 감액 종목은 아래 'LLM 판정 확인 권장' 목록에 따로 싣는다
+        if p.get("haircut") and p["id"] not in pool and p.get("qualitative_status") != "LLM 판정":
+            pool[p["id"]] = {
+                "ticker": p["id"],
+                "name": p.get("name"),
+                "rank": p.get("rank"),
+                "llm": None,
+            }
     unreviewed = []
     for t, it in pool.items():
         ev = evidence.get(t, {})
@@ -217,11 +231,35 @@ def section9(
             x["ticker"],
         )
     )
+    llm_judged = []  # 사람이 검토하지 않은 LLM 판정 — 확인 권장 (ADR-0009)
+    for r in score_rows:
+        if r.get("qualitative_status") != "LLM 판정":
+            continue
+        t = r["ticker"]
+        flags = r.get("qualitative_flags")
+        llm_judged.append(
+            {
+                "ticker": t,
+                "name": r.get("name"),
+                "rank": r.get("rank"),
+                "weight": weight.get(t),
+                "flags": flags if isinstance(flags, str) else "",
+                "path": f"qualitative_llm/{t}.yaml",
+            }
+        )
+    llm_judged.sort(
+        key=lambda x: (
+            -(x["weight"] or 0),
+            x["rank"] if x["rank"] is not None else 1e9,
+            x["ticker"],
+        )
+    )
     near = [
         s for s in states if s["falsified"] or s["stop_hit"] or s["stop_near"] or s["unknown_rules"]
     ]
     return {
         "unreviewed": unreviewed,
+        "llm_judged": llm_judged,
         "pending_thesis": [
             {"id": t["id"], "title": t["title"], "path": f"theses/{t['id']}.yaml"}
             for t in pending_thesis
